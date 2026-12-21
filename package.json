@@ -317,7 +317,7 @@
         "melink.defaults.dictationModel": {
           "type": "string",
           "default": "",
-          "description": "Ollama or Codex model that cleans dictated speech into the message text. Stored as provider|model. It does not answer. Empty disables the microphone."
+          "description": "Model from an enabled provider that cleans dictated speech into the message text. Stored as provider|model. Empty disables the microphone."
         },
         "melink.context.includeInstructions": {
           "type": "boolean",

@@ -7,6 +7,7 @@ import { SKILLS_SECTION } from './settingsKeys';
 import { readDefaultMode, readDefaultPermissionLevel, readDefaultThinking } from './backends/defaults';
 import type { SettingsPatch, SettingsSnapshot } from './protocol';
 import { existsSync } from 'node:fs';
+import { normalize } from 'node:path';
 import { installOpencodeRelease, type OpencodeInstallResult } from './backends/opencode/install';
 import {
   bundledOpencodeExecutable,
@@ -20,7 +21,7 @@ import {
   type OpencodeUpgradeResult
 } from './backends/opencode/status';
 import { applyZvecGrep, detectZvecGrep, type ZvecGrepApplyResult } from './backends/opencode/zvecGrep';
-import { applyAstGrep, detectAstGrep, type AstGrepApplyResult } from './backends/astGrep/apply.ts';
+import { applyAstGrep, detectAstGrep, invalidateAstGrepServerProbe, type AstGrepApplyResult } from './backends/astGrep/apply.ts';
 import { installAstGrepRelease, type AstGrepInstallResult } from './backends/astGrep/install.ts';
 import {
   astGrepInstallDirFor,
@@ -35,10 +36,13 @@ import {
   type ZvecGrepCliSource
 } from './backends/zvecGrep/resolve.ts';
 import {
+  invalidateZvecGrepServerProbe,
   npmPrefixInstallArgs,
+  npmGlobalInstallArgs,
   probeExecutableVersion,
   runCommand,
   runCommandAt,
+  zgGlobalBin,
   zvecVersionSupported
 } from './backends/opencode/zvecGrep.ts';
 import {
@@ -618,8 +622,8 @@ export class SettingsService {
   ): Promise<ZvecGrepApplyResult & { fieldError?: SkillFieldError }> {
     const config = vscode.workspace.getConfiguration();
     const source = draft?.cliSource ?? this.zvecCliSource();
-    const path = draft?.path ?? this.zvecPathSetting();
-    if (draft?.path !== undefined) {
+    const path = source === 'local' ? draft?.path ?? this.zvecPathSetting() : this.zvecPathSetting();
+    if (source === 'local' && draft?.path !== undefined) {
       const pathError = skillCliPathError(draft.path, 'zg', 'zg CLI');
       if (pathError) {
         return {
@@ -653,8 +657,8 @@ export class SettingsService {
   ): Promise<AstGrepApplyResult & { fieldError?: SkillFieldError }> {
     const config = vscode.workspace.getConfiguration();
     const source = draft?.cliSource ?? this.astCliSource();
-    const path = draft?.path ?? this.astPathSetting();
-    if (draft?.path !== undefined) {
+    const path = source === 'local' ? draft?.path ?? this.astPathSetting() : this.astPathSetting();
+    if (source === 'local' && draft?.path !== undefined) {
       const pathError = skillCliPathError(draft.path, 'ast-grep', 'ast-grep CLI');
       if (pathError) {
         return {
@@ -709,7 +713,8 @@ export class SettingsService {
   ): Promise<{ ok: boolean; message: string }> {
     const roots = this.skillRoots();
     const workspaceRoot = this.skillWorkspaceRoot() ?? process.cwd();
-    if (draft?.path !== undefined) {
+    const source = draft?.cliSource ?? (skill === 'zvecGrep' ? this.zvecCliSource() : this.astCliSource());
+    if (source === 'local' && draft?.path !== undefined) {
       const pathError = skillCliPathError(
         draft.path,
         skill === 'zvecGrep' ? 'zg' : 'ast-grep',
@@ -721,7 +726,6 @@ export class SettingsService {
     }
 
     if (skill === 'zvecGrep') {
-      const source = draft?.cliSource ?? this.zvecCliSource();
       const path = draft?.path ?? this.zvecPathSetting();
       const executable = resolveZvecGrepExecutable({ source, path, roots });
       const version = await probeExecutableVersion(executable);
@@ -734,7 +738,7 @@ export class SettingsService {
           message: `zvec-grep ${version.version ?? ''} is too old for the \`server\` subcommand. Update it (\`npm install -g @zvec/zvec-grep\`) and press Test again.`
         };
       }
-      const probe = await probeOpencodeServer(zvecGrepOpencodeServer(executable), {
+      const probe = await probeOpencodeServer(zvecGrepOpencodeServer(executable, roots.extensionPath), {
         cwd: workspaceRoot,
         timeoutMs: 12_000
       });
@@ -744,6 +748,7 @@ export class SettingsService {
           message: `The zvec-grep MCP server did not answer: ${probe.message ?? 'unknown error'}. Check the CLI path and try again.`
         };
       }
+      invalidateZvecGrepServerProbe();
       const index = await readZvecIndexState(runCommandAt, executable, workspaceRoot, {
         cache: false
       });
@@ -753,7 +758,6 @@ export class SettingsService {
       };
     }
 
-    const source = draft?.cliSource ?? this.astCliSource();
     const path = draft?.path ?? this.astPathSetting();
     const executable = resolveAstGrepExecutable({ source, path, roots });
     const version = await probeExecutableVersion(executable);
@@ -806,13 +810,13 @@ export class SettingsService {
         message: 'Open a workspace folder before building the zvec-grep index.'
       };
     }
-    if (draft?.path !== undefined) {
+    const source = draft?.cliSource ?? this.zvecCliSource();
+    if (source === 'local' && draft?.path !== undefined) {
       const pathError = skillCliPathError(draft.path, 'zg', 'zg CLI');
       if (pathError) {
         return { ok: false, state: 'unknown', message: pathError };
       }
     }
-    const source = draft?.cliSource ?? this.zvecCliSource();
     const path = draft?.path ?? this.zvecPathSetting();
     const executable = resolveZvecGrepExecutable({ source, path, roots: this.skillRoots() });
     const version = await probeExecutableVersion(executable);
@@ -829,35 +833,41 @@ export class SettingsService {
   async installAstGrep(draft?: {
     cliSource?: AstGrepCliSource;
     path?: string;
-  }): Promise<AstGrepInstallResult> {
+  }, update = false): Promise<AstGrepInstallResult> {
     const config = vscode.workspace.getConfiguration();
     const source = draft?.cliSource ?? this.astCliSource();
     const path = draft?.path ?? this.astPathSetting();
-    const installDir = astGrepInstallDirFor({ source, path, roots: this.skillRoots() });
-    const executable = resolveAstGrepExecutable({ source, path, roots: this.skillRoots() });
-    const probe = await probeExecutableVersion(executable);
-    if (probe.status === 'detected') {
-      return { ok: true, message: 'ast-grep is already installed.', executablePath: executable };
+    if (source === 'local') {
+      const error = skillCliPathError(path, 'ast-grep', 'ast-grep CLI');
+      if (error) return { ok: false, message: error };
     }
-    const installed = await installAstGrepRelease({ installDir });
-    if (installed.ok && source === 'local' && installed.executablePath) {
+    const roots = this.skillRoots();
+    const executable = resolveAstGrepExecutable({ source, path, roots });
+    if (!update && (await probeExecutableVersion(executable)).status === 'detected') {
+      return { ok: true, message: 'ast-grep is already installed.' };
+    }
+    const installed = await installAstGrepRelease({ installDir: astGrepInstallDirFor({ source, path, roots }) });
+    if (!installed.ok) return installed;
+    invalidateAstGrepServerProbe();
+    if (source === 'local' && installed.executablePath) {
       await config.update(
         `${SKILLS_SECTION}.astGrep.path`,
         installed.executablePath,
         vscode.ConfigurationTarget.Global
       );
     }
-    return installed;
+    return {
+      ok: true,
+      message: update ? 'ast-grep updated to the version shipped by sideCode.' : installed.message,
+      ...(source === 'local' ? { executablePath: installed.executablePath } : {})
+    };
   }
 
   async upgradeAstGrep(draft?: {
     cliSource?: AstGrepCliSource;
     path?: string;
   }): Promise<AstGrepInstallResult> {
-    const source = draft?.cliSource ?? this.astCliSource();
-    const path = draft?.path ?? this.astPathSetting();
-    const installDir = astGrepInstallDirFor({ source, path, roots: this.skillRoots() });
-    return installAstGrepRelease({ installDir });
+    return this.installAstGrep(draft, true);
   }
 
   async installZvecGrep(draft?: {
@@ -867,16 +877,31 @@ export class SettingsService {
     const source = draft?.cliSource ?? this.zvecCliSource();
     const path = draft?.path ?? this.zvecPathSetting();
     const roots = this.skillRoots();
-    const executable = resolveZvecGrepExecutable({ source, path, roots });
-    const probe = await probeExecutableVersion(executable);
-    if (probe.status === 'detected') {
-      return { ok: true, message: 'zvec-grep is already installed.', path: executable };
-    }
     const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+    let executable: string;
+    if (source === 'bundled') {
+      executable = zgGlobalBin(bundledZvecGrepPrefix(roots), process.platform);
+    } else {
+      const error = skillCliPathError(path, 'zg', 'zg CLI');
+      if (error) return { ok: false, message: error };
+      const prefix = await runCommand(npm, ['prefix', '-g'], 8_000);
+      const directory = prefix.stdout.trim();
+      if (prefix.error || prefix.code !== 0 || !directory) {
+        return { ok: false, message: 'npm could not report its global install directory for zvec-grep.' };
+      }
+      executable = zgGlobalBin(directory, process.platform);
+      const selected = resolveZvecGrepExecutable({ source, path, roots });
+      const samePath = process.platform === 'win32'
+        ? normalize(selected).toLowerCase() === normalize(executable).toLowerCase()
+        : normalize(selected) === normalize(executable);
+      if (!samePath && selected !== (process.platform === 'win32' ? 'zg.cmd' : 'zg')) {
+        return { ok: false, message: 'Update this custom zvec-grep installation with the tool that installed it, or select Bundled.' };
+      }
+    }
     const args =
       source === 'bundled'
         ? npmPrefixInstallArgs(bundledZvecGrepPrefix(roots))
-        : ['install', '-g', '@zvec/zvec-grep'];
+        : npmGlobalInstallArgs();
     const installed = await runCommand(npm, args, 180_000);
     if (installed.error || installed.code !== 0) {
       return {
@@ -884,8 +909,21 @@ export class SettingsService {
         message: installed.stderr.trim() || installed.stdout.trim() || 'zvec-grep could not be installed.'
       };
     }
-    const resolved = resolveZvecGrepExecutable({ source, path, roots });
-    return { ok: true, message: 'zvec-grep installed.', path: resolved };
+    const probe = await probeExecutableVersion(executable);
+    if (probe.status !== 'detected') {
+      return { ok: false, message: 'npm finished, but the installed zvec-grep CLI could not be started.' };
+    }
+    invalidateZvecGrepServerProbe();
+    if (source === 'local') {
+      await vscode.workspace.getConfiguration().update(
+        `${SKILLS_SECTION}.zvecGrep.path`, executable, vscode.ConfigurationTarget.Global
+      );
+    }
+    return {
+      ok: true,
+      message: `zvec-grep${probe.version ? ` ${probe.version}` : ''} is ready.`,
+      ...(source === 'local' ? { path: executable } : {})
+    };
   }
 
   /** Write the Ollama token to secret storage only. Never to settings. */

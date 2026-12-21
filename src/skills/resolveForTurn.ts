@@ -61,7 +61,7 @@ export async function skillMcpForOpencodeTurn(options: {
     const source = readTrustedZvecGrepCliSource();
     const path = readTrustedZvecGrepPath();
     const executable = resolveZvecGrepExecutable({ source, path, roots });
-    zvecServer = zvecGrepOpencodeServer(executable);
+    zvecServer = zvecGrepOpencodeServer(executable, options.extensionPath);
   }
 
   if (astEnabled) {

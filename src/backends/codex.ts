@@ -686,7 +686,7 @@ export class CodexBackend implements AgentBackend {
    * Clean a transcript on a throwaway read-only thread. The thread is deleted
    * afterwards and none of its events are shown in the conversation.
    */
-  async cleanDictation(model: string, text: string): Promise<string> {
+  async cleanDictation(text: string, model: string): Promise<string> {
     const selected = model.trim();
     const source = text.trim();
     if (!selected) {

@@ -8,6 +8,7 @@ import { join } from 'node:path';
  */
 
 export const ZVEC_GREP_MCP_SERVER = 'zvec_grep';
+export const ZVEC_GREP_START_TIMEOUT_MS = 4_000;
 export const AST_GREP_MCP_SERVER = 'ast_grep';
 
 export const AST_GREP_TOOL_NAMES = ['search', 'replace'] as const;
@@ -59,10 +60,14 @@ export function zvecGrepServerArgs(): string[] {
 }
 
 /** zvec-grep stdio MCP entry pointing at an absolute `zg` path. */
-export function zvecGrepOpencodeServer(zgExecutable: string): OpencodeLocalMcpServer {
+export function zvecGrepOpencodeServer(zgExecutable: string, extensionPath?: string): OpencodeLocalMcpServer {
+  const wrap = extensionPath && process.platform === 'win32' && /\.(cmd|bat)$/i.test(zgExecutable);
   return {
     type: 'local',
-    command: [zgExecutable, ...zvecGrepServerArgs()],
+    command: wrap
+      ? [process.execPath, join(extensionPath, 'dist', 'zvec-grep-mcp.js'), zgExecutable]
+      : [zgExecutable, ...zvecGrepServerArgs()],
+    ...(wrap ? { environment: { [ELECTRON_RUN_AS_NODE_ENV]: '1' } } : {}),
     enabled: true
   };
 }

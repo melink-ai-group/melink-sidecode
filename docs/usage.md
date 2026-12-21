@@ -362,7 +362,7 @@ settings (**sideCode: Open settings**).
 | `melink.safety.destructivePatterns` | *(empty)* | Extra case-insensitive regular expressions that mark a command as destructive, using the same action as the built-in checks. Invalid or blank patterns are ignored. |
 | `melink.defaults.mode` | `agent` | Starting mode for a new conversation (`agent` / `plan` / `ask`). `plan` and `ask` are applied to the Codex thread as developer instructions at thread start; `agent` leaves the CLI default. |
 | `melink.defaults.thinking` | *(empty)* | App-level thinking level when a model has no reported default; model-level overrides take precedence. |
-| `melink.defaults.dictationModel` | *(empty)* | Ollama or Codex model (`provider / model`) that cleans dictated speech; it does not answer. Empty disables the microphone. |
+| `melink.defaults.dictationModel` | *(empty)* | Model from any enabled provider (`provider / model`) that cleans dictated speech. Empty disables the microphone. |
 | `melink.context.includeInstructions` | `true` | Include instruction documents (`AGENTS.md`, `README.md`, `.github/copilot-instructions.md`) in the snapshot. |
 | `melink.context.includeShape` | `true` | Include project shape (languages, directory tree, manifests) in the snapshot. |
 | `melink.context.includeEditorState` | `true` | Follow the active file and open editors. When off, no active-file path, language, or open-editor list is read or sent, and the composer strip names no current file. |

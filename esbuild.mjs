@@ -98,7 +98,13 @@ const astGrepMcpOptions = {
   target: 'node20'
 };
 
-const targets = [extensionOptions, webviewOptions, planPreviewOptions, browserMcpOptions, astGrepMcpOptions];
+const zvecGrepMcpOptions = {
+  ...astGrepMcpOptions,
+  entryPoints: ['src/skills/zvecGrepMcp.ts'],
+  outfile: 'dist/zvec-grep-mcp.js'
+};
+
+const targets = [extensionOptions, webviewOptions, planPreviewOptions, browserMcpOptions, astGrepMcpOptions, zvecGrepMcpOptions];
 
 if (watch) {
   await stageDictation();
@@ -108,5 +114,5 @@ if (watch) {
 } else {
   await Promise.all(targets.map((options) => build(options)));
   await stageDictation();
-  console.log(`[esbuild] built dist/extension.js, dist/webview.{js,css}, dist/planPreview.{js,css}, dist/browser-mcp.js, and dist/ast-grep-mcp.js (${production ? 'production' : 'development'})`);
+  console.log(`[esbuild] built dist/extension.js, dist/webview.{js,css}, dist/planPreview.{js,css}, and the browser, ast-grep, and zvec-grep MCP shims (${production ? 'production' : 'development'})`);
 }

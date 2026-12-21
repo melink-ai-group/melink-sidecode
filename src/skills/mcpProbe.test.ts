@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { once } from 'node:events';
+import { createServer, type Socket } from 'node:net';
 import { probeOpencodeServer, runMcpSession } from './mcpProbe.ts';
 
 /**
@@ -136,5 +138,27 @@ test('probe times out a server that never answers', async () => {
     assert.match(result.message ?? '', /did not answer/);
   } finally {
     await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+
+  if (process.platform !== 'win32') {
+    let socket: Socket | undefined;
+    const server = createServer((connection) => { socket = connection; });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const wrapper = `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(
+      `require('node:net').connect(${address.port}, '127.0.0.1');`
+    )}], { stdio: 'inherit' }).unref();`;
+    try {
+      const probe = runMcpSession(process.execPath, ['-e', wrapper], { timeoutMs: 1500 });
+      const [peer] = await once(server, 'connection', { signal: AbortSignal.timeout(1500) }) as [Socket];
+      const closed = once(peer, 'close', { signal: AbortSignal.timeout(3000) });
+      const [result] = await Promise.all([probe, closed]);
+      assert.match(result.message ?? '', /did not answer/);
+    } finally {
+      socket?.destroy();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   }
 });

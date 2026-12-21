@@ -1,4 +1,5 @@
 import type { ConnectionTestResult, SettingsPatch, SettingsSection, SettingsSnapshot } from '../../protocol';
+import type { BackendAvailability } from '../../backends/types';
 import type { SettingsSaveState } from './SaveFooter';
 
 export type ProviderTab = 'provider-ollama' | 'provider-local' | 'provider-opencode' | 'provider-opencode-go' | 'provider-codex';
@@ -19,6 +20,7 @@ export function providerTabForSection(section: SettingsSection | undefined): Pro
 
 export interface SettingsScreenProps {
   settings?: SettingsSnapshot;
+  availability: readonly BackendAvailability[];
   connectionTest?: { backendId: string; pending: boolean; result?: ConnectionTestResult };
   /** Busy/result state of the settings save, owned by the host and App state. */
   settingsSave?: SettingsSaveState;

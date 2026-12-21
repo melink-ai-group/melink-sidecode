@@ -134,6 +134,10 @@ export class BackendRegistry implements Disposable {
     return this.backends.find((backend) => backend.id === id);
   }
 
+  isEnabled(id: string): boolean {
+    return providerEnabled(id);
+  }
+
   /** Threads a backend still offers, preferring the live list. Never throws. */
   async listThreads(id: string): Promise<ThreadSummary[]> {
     const backend = this.get(id);

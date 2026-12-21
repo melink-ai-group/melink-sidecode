@@ -153,8 +153,8 @@ export interface AppState {
   /** Window the live provider reported, used when the model setting is unknown. */
   contextWindowTokens?: number;
   busy: boolean;
-  /** True while a turn is in flight and no assistant item has started yet. */
-  startingTurn: boolean;
+  /** Placeholder phase until the turn produces its first transcript item. */
+  startingTurn: boolean | 'waitingForResponse';
   /** True while the host restores a conversation; gates the input. */
   restoring: boolean;
   /**
@@ -1574,6 +1574,10 @@ function applyAgentEvent(state: AppState, event: AgentEvent): AppState {
         changeDeciding: false
       };
     }
+    case 'turn/stepStarted':
+      return state.busy && state.startingTurn === true
+        ? { ...state, startingTurn: 'waitingForResponse' }
+        : state;
     case 'item/started': {
       // One card per id. A later tool event can fill in the real command or
       // output once the runtime reports it; it must not open a second card.

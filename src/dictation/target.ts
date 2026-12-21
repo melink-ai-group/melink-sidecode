@@ -1,5 +1,5 @@
 export interface DictationTarget {
-  backendId: 'ollama' | 'codex';
+  backendId: string;
   modelId: string;
 }
 
@@ -13,9 +13,9 @@ export function parseDictationTarget(value: string | undefined): DictationTarget
   if (split === -1) {
     return { backendId: 'ollama', modelId: trimmed };
   }
-  const backendId = trimmed.slice(0, split);
+  const backendId = trimmed.slice(0, split).trim();
   const modelId = trimmed.slice(split + 1).trim();
-  if ((backendId !== 'ollama' && backendId !== 'codex') || !modelId) {
+  if (!backendId || !modelId) {
     return undefined;
   }
   return { backendId, modelId };

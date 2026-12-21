@@ -2434,6 +2434,7 @@ export function App(): JSX.Element {
       <div className="chat-tab-body">
       <SettingsScreen
         settings={state.settings}
+        availability={state.availability}
         settingsSave={state.settingsSave}
         connectionTest={state.connectionTest}
         settingsProvider={state.settingsProvider}
@@ -2508,7 +2509,7 @@ export function App(): JSX.Element {
           busy={state.busy}
           deciding={state.changeDeciding}
           hideFix={state.busy || hasAutomaticCorrection(state.transcript, turn.messageId)}
-          fixDisabled={state.startingTurn || state.restoring || Boolean(pending) || asking || Boolean(state.modeSwitch) || active?.status !== 'available'}
+          fixDisabled={Boolean(state.startingTurn) || state.restoring || Boolean(pending) || asking || Boolean(state.modeSwitch) || active?.status !== 'available'}
           onFix={(text) => {
             if (state.busy || state.startingTurn || state.changeDeciding || state.restoring || pending || asking || state.modeSwitch || active?.status !== 'available') return;
             followSentMessage();
@@ -2662,7 +2663,7 @@ export function App(): JSX.Element {
                 <span className="meta-strong">sideCode</span>
                 <span className="stream-status" role="status">
                   <span className="spinner" aria-hidden="true" />
-                  Starting
+                  {state.startingTurn === 'waitingForResponse' ? 'Waiting for response' : 'Starting'}
                 </span>
               </div>
             </div>

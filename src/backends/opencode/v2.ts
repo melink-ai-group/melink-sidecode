@@ -5,6 +5,7 @@ import { createOpencodePublisher, parseOpencodeEvent, type OpencodeEvent } from 
 import { serverFetch, waitForListen } from './interactive.ts';
 import { buildEnv, killProcessTree, type OpencodeRunOptions, type OpencodeRunResult } from './runtime.ts';
 import { opencodeV2Prompt } from './attachments.ts';
+import { ZVEC_GREP_MCP_SERVER, ZVEC_GREP_START_TIMEOUT_MS } from '../../skills/opencodeMcp.ts';
 
 type RecordValue = Record<string, unknown>;
 const record = (value: unknown): RecordValue => value && typeof value === 'object' ? value as RecordValue : {};
@@ -14,16 +15,22 @@ const record = (value: unknown): RecordValue => value && typeof value === 'objec
  * Mode disabled and still reach sideCode's approval and browser channels.
  */
 export function v2RuntimeConfig(config: RecordValue): RecordValue {
-  const result = { ...config, permission: { ...record(config.permission), execute: 'deny', todowrite: 'allow' } };
+  const permission = record(config.permission);
+  const todoPermission = permission.todowrite === 'deny' ? 'deny' : 'allow';
+  const result = { ...config, permission: { ...permission, execute: 'deny', todowrite: todoPermission } };
   const agent = Object.fromEntries(Object.entries(record(config.agent)).map(([name, value]) => {
     const entry = record(value);
     return [name, { ...entry, tools: { ...record(entry.tools), execute: false },
-      permission: { ...record(entry.permission), execute: 'deny', todowrite: 'allow' } }];
+      permission: { ...record(entry.permission), execute: 'deny', todowrite: todoPermission } }];
   }));
   const servers = Object.fromEntries(Object.entries(record(config.mcp)).map(([name, value]) => {
     const { enabled, timeout, ...entry } = record(value);
+    const timeouts = typeof timeout === 'number' ? { catalog: timeout, execution: timeout } : {};
+    if (name === ZVEC_GREP_MCP_SERVER && enabled === true) {
+      timeouts.catalog = Math.min(timeouts.catalog ?? ZVEC_GREP_START_TIMEOUT_MS, ZVEC_GREP_START_TIMEOUT_MS);
+    }
     return [name, { ...entry, disabled: enabled === false, codemode: false,
-      ...(typeof timeout === 'number' ? { timeout: { catalog: timeout, execution: timeout } } : {}) }];
+      ...(Object.keys(timeouts).length > 0 ? { timeout: timeouts } : {}) }];
   }));
   return { ...result, agent, experimental: { ...record(config.experimental), todo: true },
     ...(config.mcp ? { mcp: { servers } } : {}) };

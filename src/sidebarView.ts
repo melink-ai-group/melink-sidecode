@@ -2,8 +2,6 @@ import * as vscode from 'vscode';
 import * as path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { BackendRegistry } from './backends/registry';
-import { OllamaBackend } from './backends/ollama';
-import { CodexBackend } from './backends/codex';
 import { DictationController } from './dictation/controller';
 import { parseDictationTarget } from './dictation/target';
 import { OLLAMA_TOKEN_SECRET_KEY } from './backends/secrets';
@@ -1328,7 +1326,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
       model?: string;
       source: 'dictation-model' | 'thread-model';
     }> = [];
-    if (dictation) {
+    if (dictation && this.registry.isEnabled(dictation.backendId)) {
       candidates.push({ backendId: dictation.backendId, model: dictation.modelId, source: 'dictation-model' });
     }
     candidates.push({
@@ -5062,10 +5060,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
     return missing;
   }
 
-  /**
-   * Rewrite a transcript with the settings model. Ollama uses a one-shot chat
-   * call. Codex uses a throwaway read-only thread that is not shown in the chat.
-   */
+  /** Rewrite a transcript using the enabled provider selected in Settings. */
   private async cleanupTranscript(text: string): Promise<string> {
     const target = parseDictationTarget(
       vscode.workspace.getConfiguration('melink.defaults').get<string>('dictationModel', '')
@@ -5073,16 +5068,9 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
     if (!target) {
       throw new Error('Choose a dictation model in Settings.');
     }
-    if (target.backendId === 'ollama') {
-      const backend = this.registry.get('ollama');
-      if (!(backend instanceof OllamaBackend)) {
-        throw new Error('Dictation needs Ollama for that model.');
-      }
-      return backend.cleanDictation(text, target.modelId);
-    }
-    const backend = this.registry.get('codex');
-    if (!(backend instanceof CodexBackend)) {
-      throw new Error('Dictation needs Codex for that model.');
+    const backend = this.registry.get(target.backendId);
+    if (!backend || !this.registry.isEnabled(target.backendId)) {
+      throw new Error('Choose a dictation model from an enabled provider in Settings.');
     }
     return backend.cleanDictation(text, target.modelId);
   }

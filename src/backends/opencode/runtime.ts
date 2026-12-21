@@ -12,6 +12,9 @@ import type { ClarifyingQuestion } from '../../questions.ts';
 import { probeOpencode } from './status.ts';
 import type { Attachment } from '../types.ts';
 import { prepareOpencodeAttachments, opencodeAttachmentConfig, type OpencodeAttachmentFile } from './attachments.ts';
+import { ZVEC_GREP_MCP_SERVER, type OpencodeLocalMcpServer } from '../../skills/opencodeMcp.ts';
+import { zvecGrepAvailableForTurn } from './zvecGrep.ts';
+import { killProcessTree } from '../launch.ts';
 
 /** One OpenCode question request, already reduced to the shared card shape. */
 export interface OpencodeQuestionAsk {
@@ -21,6 +24,7 @@ export interface OpencodeQuestionAsk {
 }
 
 export type { OpencodeEvent } from './events.ts';
+export { killProcessTree } from '../launch.ts';
 
 /** A spawned child whose stdout/stderr are piped, since stdin is ignored. */
 type OpencodeChild = ChildProcess & { stdout: NodeJS.ReadableStream; stderr: NodeJS.ReadableStream };
@@ -28,7 +32,7 @@ type OpencodeChild = ChildProcess & { stdout: NodeJS.ReadableStream; stderr: Nod
 /**
  * The optional opencode agentic runtime, run once per turn.
  *
- * This module owns exactly one short-lived child process per turn. It is free of
+ * This module owns the short-lived OpenCode child process for a turn. It is free of
  * `vscode`, so it is driven by the adapter and testable in isolation. It never
  * writes a file: the generated config is handed to the child purely through
  * `OPENCODE_CONFIG_CONTENT`, and the credential is handed over only through the
@@ -85,6 +89,7 @@ export interface OpencodeRunOptions {
   signal?: AbortSignal;
   /** Use the live server bus even when the permission policy needs no prompts. */
   streamActivity?: boolean;
+  onZvecGrepSkipped?: () => void;
   /**
    * When set, the turn is driven through `opencode serve` and every `ask`
    * permission is handed here. The promise must not resolve before the user
@@ -112,6 +117,20 @@ export interface OpencodeRunResult {
   detail?: string;
   /** True when a terminal `step_finish` (reason `stop`) was observed. */
   terminal: boolean;
+}
+
+async function withAvailableZvecGrep(options: OpencodeRunOptions): Promise<OpencodeRunOptions> {
+  const mcp = options.config.mcp as Record<string, OpencodeLocalMcpServer | undefined> | undefined;
+  const server = mcp?.[ZVEC_GREP_MCP_SERVER];
+  if (server?.type !== 'local' || !server.enabled) return options;
+  const available = await zvecGrepAvailableForTurn(server, options.cwd, options.signal);
+  if (available || options.signal?.aborted) return options;
+
+  options.onZvecGrepSkipped?.();
+  // An explicit disable overrides the same entry in the user's OpenCode config.
+  return { ...options, config: { ...options.config, mcp: {
+    ...mcp, [ZVEC_GREP_MCP_SERVER]: { ...server, enabled: false }
+  } } };
 }
 
 /**
@@ -144,14 +163,12 @@ export async function runOpencodeTurn(
       return { outcome: 'invalid-config', terminal: false, detail: 'The generated opencode config would contain the credential, so it was not started.' };
     }
     const { runOpencodeV2Turn } = await import('./v2.ts');
-    return runOpencodeV2Turn(options, onEvent);
+    options = await withAvailableZvecGrep(options);
+    return options.signal?.aborted ? { outcome: 'canceled', terminal: false } : runOpencodeV2Turn(options, onEvent);
   }
   if (options.sessionId?.startsWith('v2:')) {
     return { outcome: 'stale-session', terminal: false, sessionId: options.sessionId };
   }
-  const args = buildArgs(options);
-  const env = buildEnv(options);
-
   // Belt-and-braces: a generated config must never carry the literal token, so
   // refuse to spawn if one ever did. This is a programming-error guard, and it
   // keeps the credential out of the child's argv and config even if a future
@@ -164,14 +181,17 @@ export async function runOpencodeTurn(
     };
   }
 
+  options = await withAvailableZvecGrep(options);
+  if (options.signal?.aborted) return { outcome: 'canceled', terminal: false };
   if (options.streamActivity || options.decidePermission || options.attachmentFiles?.length) {
     const { runOpencodeServerTurn } = await import('./interactive.ts');
     return runOpencodeServerTurn(
-      { ...options, decidePermission: options.decidePermission ?? (async () => 'reject' as const) },
-      onEvent
+      { ...options, decidePermission: options.decidePermission ?? (async () => 'reject' as const) }, onEvent
     );
   }
 
+  const args = buildArgs(options);
+  const env = buildEnv(options);
   let child: OpencodeChild;
   try {
     child = spawn(options.executable, args, {
@@ -422,32 +442,6 @@ function isStaleSession(stderr: string, exitCode: number | null, sawAnyEvent: bo
 
 function describeSpawnFailure(cause: unknown): string {
   return cause instanceof Error ? `The opencode CLI could not be started: ${cause.message}` : 'The opencode CLI could not be started.';
-}
-
-/**
- * Terminate a spawned opencode and anything it spawned.
- *
- * On Windows a wrapper can sit between the extension and the real process;
- * `taskkill /T` walks the tree. On POSIX the child gets a SIGKILL, since the
- * turn is being abandoned rather than asked to stop gracefully.
- */
-export function killProcessTree(child: ChildProcess): void {
-  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) {
-    return;
-  }
-  if (process.platform === 'win32') {
-    const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
-      stdio: 'ignore',
-      windowsHide: true
-    });
-    killer.on('error', () => child.kill('SIGKILL'));
-    return;
-  }
-  try {
-    child.kill('SIGKILL');
-  } catch {
-    // Already gone.
-  }
 }
 
 function waitForExit(child: OpencodeChild): Promise<{ code: number | null }> {

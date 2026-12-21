@@ -63,6 +63,10 @@ export interface AstGrepApplyOptions {
 const SERVER_PROBE_TTL_MS = 60_000;
 const serverProbeCache = new Map<string, { at: number; result: McpProbeResult }>();
 
+export function invalidateAstGrepServerProbe(): void {
+  serverProbeCache.clear();
+}
+
 async function probeServerOnce(server: OpencodeLocalMcpServer): Promise<McpProbeResult> {
   const key = `${server.command.join('\u0000')}\u0001${server.environment?.AST_GREP_BIN ?? ''}`;
   const cached = serverProbeCache.get(key);
@@ -180,7 +184,7 @@ async function enableAstGrep(options: AstGrepApplyOptions): Promise<AstGrepApply
     await upsertOpencodeMcpServer(AST_GREP_MCP_SERVER, server, userConfig);
     // The saved entry just changed; re-probe instead of reusing an earlier
     // failure for the same shim/CLI pair.
-    serverProbeCache.clear();
+    invalidateAstGrepServerProbe();
   } catch (error) {
     await rollbackAstGrepEntry(before, userConfig);
     return {

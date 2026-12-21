@@ -8,6 +8,67 @@ import { screenMessages } from '../../tools/visual-harness/fixtures.mjs';
 import { checkGoSubscription, fetchGoCatalog } from '../backends/opencode/goCatalog';
 import { buildZenOpencodeConfig, GO_GATEWAY } from '../backends/opencode/zenConfig';
 
+it('selects a legacy bare dictation model from the enabled Ollama Cloud catalog', () => {
+  render(<App />);
+  const messages = screenMessages('settings') as HostToWebviewMessage[];
+  act(() => {
+    for (const message of messages) {
+      if (message.type !== 'settings') {
+        sendHostMessage(message);
+        continue;
+      }
+      sendHostMessage({ ...message, settings: {
+        ...message.settings,
+        defaults: { ...message.settings.defaults, dictationModel: 'legacy-model:7b' },
+        models: { ...message.settings.models, ollama: [{ id: 'legacy-model:7b', label: 'Legacy Ollama model' }] }
+      } });
+    }
+  });
+  fireEvent.click(screen.getByRole('tab', { name: 'Defaults' }));
+  const picker = screen.getByLabelText('Dictation model') as HTMLSelectElement;
+  expect(picker.value).toBe('ollama|legacy-model:7b');
+  const option = within(picker).getByRole('option', { name: 'Legacy Ollama model' }) as HTMLOptionElement;
+  expect(option.selected).toBe(true);
+  expect(option.disabled).toBe(false);
+  expect(within(picker).queryByRole('option', { name: /unavailable/ })).toBeNull();
+  expect(screen.getByRole('button', { name: /Save settings/ }).hasAttribute('disabled')).toBe(true);
+});
+
+it('offers dictation models from every enabled provider and preserves unavailable saved models', async () => {
+  render(<App />);
+  const messages = screenMessages('settings') as HostToWebviewMessage[];
+  const snapshot = messages.find((message) => message.type === 'settings')!;
+  const goModel = { id: 'deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash' };
+  const goProvider = { id: 'opencode-go', label: 'OpenCode Go/Plus', badge: 'OpenCode', status: 'available' } as const;
+  const providers = messages.find((message) => message.type === 'snapshot')!.availability;
+  act(() => {
+    for (const message of messages) sendHostMessage(message);
+    sendHostMessage({ type: 'snapshot', availability: [...providers, goProvider] });
+    sendHostMessage({ ...snapshot, settings: {
+      ...snapshot.settings,
+      models: { ...snapshot.settings.models, 'opencode-go': [goModel] }
+    } });
+  });
+  fireEvent.click(screen.getByRole('tab', { name: 'Defaults' }));
+  const picker = screen.getByLabelText('Dictation model') as HTMLSelectElement;
+  for (const provider of [...providers, goProvider]) {
+    expect(within(picker).getByRole('group', { name: provider.label })).toBeTruthy();
+  }
+  const value = `opencode-go|${goModel.id}`;
+  fireEvent.change(picker, { target: { value } });
+  fireEvent.click(screen.getByRole('button', { name: /Save settings/ }));
+  expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({
+    type: 'saveSettings', patch: expect.objectContaining({ dictationModel: value })
+  }));
+
+  act(() => sendHostMessage({
+    type: 'snapshot', availability: [...providers, { ...goProvider, enabled: false }]
+  }));
+  await waitFor(() => expect(within(picker).queryByRole('group', { name: goProvider.label })).toBeNull());
+  expect(picker.value).toBe(value);
+  expect(within(picker).getByRole('option', { name: /unavailable/ }).hasAttribute('disabled')).toBe(true);
+});
+
 it('installs bundled v2 from the unsaved draft and shows pending and failure states', async () => {
   render(<App />);
   act(() => {
@@ -73,6 +134,40 @@ it('keeps Go/Plus credentials and model checks on their own settings page', asyn
   fireEvent.click(panel.getByRole('button', { name: 'Clear key' }));
   expect(postMessage).toHaveBeenCalledWith({ type: 'clearOpencodeGoToken' });
   expect(panel.queryByText('Subscription required.')).toBeNull();
+});
+
+it('saves both grep sources while keeping their local paths through bundled installs', async () => {
+  render(<App />);
+  const messages = screenMessages('settings-skills-ast') as HostToWebviewMessage[];
+  const snapshot = messages.find((message) => message.type === 'settings')!;
+  act(() => {
+    for (const message of messages) sendHostMessage(message);
+  });
+  fireEvent.click(screen.getByRole('tab', { name: 'Skills' }));
+  for (const [label, key, install] of [
+    ['ast-grep', 'astGrep', 'installAstGrep'],
+    ['zvec-grep', 'zvecGrep', 'installZvecGrep']
+  ] as const) {
+    fireEvent.click(screen.getByRole('tab', { name: label }));
+    const source = within(screen.getByRole('tabpanel', { name: label })).getByLabelText('CLI source') as HTMLSelectElement;
+    const localPath = snapshot.settings.skills[key].local.path;
+    fireEvent.change(source, { target: { value: 'bundled' } });
+    fireEvent.click(screen.getByRole('button', { name: `Install bundled ${label}` }));
+    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: install, cliSource: 'bundled', path: localPath }));
+    expect(source.disabled).toBe(true);
+    act(() => sendHostMessage({ type: `${key}Install`, pending: false, ok: true, message: `${label} installed.` }));
+    await waitFor(() => expect(source.disabled).toBe(false));
+    const panel = within(screen.getByRole('tabpanel', { name: label }));
+    expect(panel.getByText(`${label} installed.`)).toBeTruthy();
+    fireEvent.change(source, { target: { value: 'local' } });
+    expect(panel.queryByText(`${label} installed.`)).toBeNull();
+    fireEvent.change(source, { target: { value: 'bundled' } });
+  }
+  fireEvent.click(screen.getByRole('button', { name: /Save settings/ }));
+  expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'saveSettings', patch: expect.objectContaining({
+    astGrepCliSource: 'bundled', zvecGrepCliSource: 'bundled',
+    astGrepPath: snapshot.settings.skills.astGrep.local.path, zvecGrepPath: snapshot.settings.skills.zvecGrep.local.path
+  }) }));
 });
 
 it('authenticates the Go catalog and routes chat models to the Go inference gateway', async () => {

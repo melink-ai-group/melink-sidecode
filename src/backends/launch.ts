@@ -1,3 +1,5 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+
 /**
  * How a child process is started, shared by the extension host probes and the
  * stdio MCP shims.
@@ -73,4 +75,28 @@ export function windowsCommandCandidates(command: string, platform: string): str
     return [command];
   }
   return [`${command}.exe`, `${command}.cmd`, command];
+}
+
+/** Only pass `isolatedGroup` for children spawned with `detached` on POSIX. */
+export function killProcessTree(child: ChildProcess, isolatedGroup = false): void {
+  if (child.pid === undefined) return;
+  if (isolatedGroup && process.platform !== 'win32') {
+    try {
+      // The group can outlive its leader if a descendant still holds a pipe.
+      process.kill(-child.pid, 'SIGKILL');
+      return;
+    } catch {
+      // Fall back to the direct child if the group is already gone.
+    }
+  }
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const killChild = (): void => {
+    try { child.kill('SIGKILL'); } catch { /* The child may have exited already. */ }
+  };
+  if (process.platform === 'win32') {
+    const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    killer.on('error', killChild);
+    return;
+  }
+  killChild();
 }

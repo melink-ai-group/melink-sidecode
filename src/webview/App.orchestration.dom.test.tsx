@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App } from './App';
 import { hostMessages, sendHostMessage } from './domSetup';
 import type { AgentActivity, Attachment, PlanArtifact } from '../backends/types';
@@ -284,6 +284,22 @@ describe('injected orchestration entries', () => {
     });
 
     expect(screen.getByText('Starting')).toBeTruthy();
+    act(() => {
+      sendHostMessage({
+        type: 'agentEvent',
+        event: { type: 'turn/stepStarted', backendId: 'codex', threadId: THREAD_ID, turnId: 'turn-1' }
+      });
+    });
+    expect(await screen.findByText('Waiting for response')).toBeTruthy();
+    expect(screen.queryByText('Starting')).toBeNull();
+    act(() => {
+      sendHostMessage({
+        type: 'agentEvent',
+        event: { type: 'item/started', backendId: 'codex', threadId: THREAD_ID,
+          item: { id: 'thought', kind: 'reasoning', title: 'Reasoning' } }
+      });
+    });
+    await waitFor(() => expect(screen.queryByText('Waiting for response')).toBeNull());
   });
 });
 

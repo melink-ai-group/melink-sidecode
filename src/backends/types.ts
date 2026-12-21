@@ -910,6 +910,13 @@ export interface TurnStartedEvent {
   turnId: string;
 }
 
+export interface TurnStepStartedEvent {
+  type: 'turn/stepStarted';
+  backendId: string;
+  threadId: string;
+  turnId: string;
+}
+
 export interface TurnCompletedEvent {
   type: 'turn/completed';
   backendId: string;
@@ -1090,6 +1097,7 @@ export type AgentEvent =
   | ItemDeltaEvent
   | ItemCompletedEvent
   | TurnStartedEvent
+  | TurnStepStartedEvent
   | TurnCompletedEvent
   | TurnInterruptedEvent
   | ChangesReportedEvent
@@ -1212,6 +1220,9 @@ export interface AgentBackend {
 
   /** Lists models, most preferred first. */
   listModels(): Promise<BackendModel[]>;
+
+  /** Rewrite a dictated utterance with the selected model. */
+  cleanDictation(text: string, model: string): Promise<string>;
 
   /**
    * The capability descriptor for one model, populated from the provider.

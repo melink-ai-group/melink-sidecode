@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { deflateSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +11,8 @@ import type { OpencodeEvent } from './events.ts';
 import { UNKNOWN_CAPABILITIES } from '../capabilities.ts';
 import { fetchGoCatalog } from './goCatalog.ts';
 import { buildZenOpencodeConfig, GO_GATEWAY } from './zenConfig.ts';
+import { cleanOpencodeDictation } from './dictation.ts';
+import { invalidateZvecGrepServerProbe } from './zvecGrep.ts';
 
 function fixturePng(): Buffer {
   const chunk = (type: string, data: Buffer): Buffer => {
@@ -97,11 +99,15 @@ test(`real v${major} server completes, resumes, and asks for shell approval`, { 
       message.method==='tools/list'?{tools:[{name:'echo',description:'Compatibility fixture',inputSchema:{type:'object',properties:{}}}]}:{};
     process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:message.id,result})+'\\n');
   });`;
-  const run = async (sessionId?: string, overrides: Partial<OpencodeRunOptions> = {}, expected = 'completed') => {
+  const run = async (sessionId?: string, overrides: Partial<OpencodeRunOptions> = {}, expected = 'completed',
+    zvecCommand?: string[]) => {
     const built = buildOpencodeConfig({ baseUrl: `http://127.0.0.1:${address.port}`, modelIds: ['fixture'], modelId: 'fixture', permissionLevel: 'default', mode: 'agent',
       settings: { contextWindow: 131072, thinking: 'high' },
       capabilities: { ...UNKNOWN_CAPABILITIES, inputModalities: ['text', 'image', 'pdf'], thinking: { supported: ['high'], default: 'high' } },
-      ...(major === 2 ? { skillMcp: { fixture: { type: 'local', command: [process.execPath, '-e', mcpScript], enabled: true } } } : {}) });
+      skillMcp: {
+        ...(major === 2 ? { fixture: { type: 'local', command: [process.execPath, '-e', mcpScript], enabled: true } } : {}),
+        ...(zvecCommand ? { zvec_grep: { type: 'local', command: zvecCommand, enabled: true } } : {})
+      } });
     const events: OpencodeEvent[] = [];
     const result = await runOpencodeTurn({ executable: executable!, cwd: work, ...built,
       token: 'fixture-key', prompt: 'Reply briefly.', sessionId, signal: AbortSignal.timeout(35_000),
@@ -127,6 +133,27 @@ test(`real v${major} server completes, resumes, and asks for shell approval`, { 
   try {
     const id = await run();
     assert.equal(await run(id), id);
+    let skipped = 0;
+    const onZvecGrepSkipped = () => { skipped += 1; };
+    await run(id, { onZvecGrepSkipped }, 'completed', [process.execPath, '-e', mcpScript]);
+    assert.equal(skipped, 0, 'A connected zvec-grep server remains enabled');
+    const beforeBrokenMcp = modelRequests.length;
+    assert.equal(await run(id, { onZvecGrepSkipped }, 'completed', [process.execPath, '-e', 'process.exit(1)']), id);
+    assert.equal(skipped, 1, 'A broken zvec-grep server is skipped once');
+    const afterBrokenMcp = modelRequests.slice(beforeBrokenMcp);
+    assert.equal(afterBrokenMcp.length, 1, 'The prompt is submitted only after MCP recovery');
+    assert.doesNotMatch(JSON.stringify(afterBrokenMcp[0].tools), /zvec_grep_echo/);
+    const launches = join(root, 'zvec-launches');
+    const hungZvec = [process.execPath, '-e',
+      `require('node:fs').appendFileSync(${JSON.stringify(launches)}, 'started\\n'); setInterval(() => {}, 1000);`];
+    await run(id, { onZvecGrepSkipped }, 'completed', hungZvec);
+    assert.equal(skipped, 2, 'An unresponsive zvec-grep server times out and the turn continues');
+    await run(id, { onZvecGrepSkipped }, 'completed', hungZvec);
+    assert.equal(skipped, 3);
+    assert.equal(await readFile(launches, 'utf8'), 'started\n', 'The next turn does not launch the same broken server again');
+    invalidateZvecGrepServerProbe();
+    await run(id, { onZvecGrepSkipped }, 'completed', hungZvec);
+    assert.equal(await readFile(launches, 'utf8'), 'started\nstarted\n', 'Explicit recovery permits another probe');
     const png = fixturePng();
     const pickedImage = join(root, 'picked # image.png');
     const pickedText = join(root, 'notes # text.txt');
@@ -192,6 +219,16 @@ test(`real v${major} server completes, resumes, and asks for shell approval`, { 
       .map((body) => body.max_tokens ?? body.max_completion_tokens);
     assert.ok(goOutputBudgets.includes(catalogOutputBudget),
       `Expected Go output budget ${catalogOutputBudget} without a context override, got ${JSON.stringify(goOutputBudgets)}`);
+    const beforeDictation = modelRequests.length;
+    assert.equal(await cleanOpencodeDictation(executable!,
+      { ...GO_GATEWAY, baseUrl: `http://127.0.0.1:${address.port}/go/openai/v1` },
+      'fixture-go-key', goModel, 'Um, please check the tests.'), 'fixture response');
+    const cleanupRequests = modelRequests.slice(beforeDictation);
+    assert.ok(cleanupRequests.some((body) => body.model === modelId &&
+      JSON.stringify(body.messages).includes('Um, please check the tests.') &&
+      JSON.stringify(body.messages).includes('Return only the cleaned utterance.')));
+    assert.ok(cleanupRequests.every((body) => !Array.isArray(body.tools) || body.tools.length === 0),
+      'Dictation cleanup must run without tools');
     toolReply = true;
     await run();
     todoReply = true;

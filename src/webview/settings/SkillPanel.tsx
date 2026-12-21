@@ -75,7 +75,7 @@ export function SkillPanel(props: SkillPanelProps): JSX.Element {
             id={`${id}-enabled`}
             type="checkbox"
             checked={props.checked}
-            disabled={props.togglePending}
+            disabled={busy}
             aria-describedby={`${id}-status`}
             onChange={(event) => props.onToggle(event.target.checked)}
           />
@@ -106,6 +106,7 @@ export function SkillPanel(props: SkillPanelProps): JSX.Element {
           className="select"
           id={`${id}-cli-source`}
           value={props.cliSource}
+          disabled={busy}
           aria-describedby={`${id}-cli-source-help`}
           onChange={(event) =>
             props.onCliSource(event.target.value === 'bundled' ? 'bundled' : 'local')
@@ -129,6 +130,7 @@ export function SkillPanel(props: SkillPanelProps): JSX.Element {
               id={`${id}-path`}
               type="text"
               value={props.pathValue}
+              disabled={busy}
               spellCheck={false}
               autoComplete="off"
               aria-invalid={props.pathError ? true : undefined}

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { commandLaunch } from '../backends/launch.ts';
+import { commandLaunch, killProcessTree } from '../backends/launch.ts';
 import type { OpencodeLocalMcpServer } from './opencodeMcp.ts';
 
 /**
@@ -39,6 +39,7 @@ export interface McpProbeOptions {
   platform?: NodeJS.Platform;
   comSpec?: string;
   timeoutMs?: number;
+  signal?: AbortSignal;
   calls?: readonly McpToolCall[];
   /**
    * Request framing. `line` is the modern default and what zg 0.2.x reads;
@@ -76,6 +77,7 @@ export function runMcpSession(
 ): Promise<McpProbeResult> {
   const platform = options.platform ?? process.platform;
   const launched = commandLaunch(platform, command, args, options.comSpec ?? process.env.ComSpec ?? 'cmd.exe');
+  const isolatedGroup = process.platform !== 'win32';
   const timeoutMs = options.timeoutMs ?? PROBE_TIMEOUT_MS;
   const calls = options.calls ?? [];
 
@@ -96,8 +98,9 @@ export function runMcpSession(
       }
       settled = true;
       clearTimeout(timer);
+      options.signal?.removeEventListener('abort', abort);
       try {
-        child?.kill();
+        if (child) killProcessTree(child, isolatedGroup);
       } catch {
         // already exited
       }
@@ -113,6 +116,12 @@ export function runMcpSession(
         message: `The MCP server did not answer within ${Math.round(timeoutMs / 1000)} seconds.`
       });
     }, timeoutMs);
+    const abort = (): void => finish({ ok: false, tools, calls: callResults, message: 'The MCP probe was canceled.' });
+    if (options.signal?.aborted) {
+      abort();
+      return;
+    }
+    options.signal?.addEventListener('abort', abort, { once: true });
 
     const request = (method: string, params: unknown): Promise<JsonRpcResponse> =>
       new Promise((resolveRequest) => {
@@ -140,6 +149,7 @@ export function runMcpSession(
     try {
       child = spawn(launched.command, launched.args, {
         stdio: ['pipe', 'pipe', 'pipe'],
+        detached: isolatedGroup,
         windowsHide: true,
         shell: false,
         cwd: options.cwd ?? process.cwd(),
@@ -148,7 +158,7 @@ export function runMcpSession(
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'The MCP server could not be started.';
-      resolve({ ok: false, tools, calls: callResults, message });
+      finish({ ok: false, tools, calls: callResults, message });
       return;
     }
 
@@ -162,6 +172,10 @@ export function runMcpSession(
             ? `The MCP server command was not found: ${command}.`
             : `The MCP server could not be started: ${error.message}`
       });
+    });
+
+    child.stdin?.on('error', (error) => {
+      finish({ ok: false, tools, calls: callResults, message: error.message });
     });
 
     child.stderr?.on('data', (chunk: Buffer) => {

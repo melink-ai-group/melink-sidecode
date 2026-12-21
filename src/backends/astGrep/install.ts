@@ -83,19 +83,13 @@ export async function installAstGrepRelease(
     await mkdir(options.installDir, { recursive: true });
     const stagingPath = join(options.installDir, `.ast-grep-download-${randomBytes(6).toString('hex')}`);
     await writeFile(stagingPath, binary);
-    if (process.platform !== 'win32') {
-      await chmod(stagingPath, 0o755);
-    }
     try {
-      await rename(stagingPath, executablePath);
-    } catch (error) {
-      try {
-        await unlink(executablePath);
-        await rename(stagingPath, executablePath);
-      } catch {
-        await unlink(stagingPath).catch(() => undefined);
-        throw error;
+      if (process.platform !== 'win32') {
+        await chmod(stagingPath, 0o755);
       }
+      await rename(stagingPath, executablePath);
+    } finally {
+      await unlink(stagingPath).catch(() => undefined);
     }
     return { ok: true, message: 'ast-grep installed.', executablePath };
   } catch (error) {

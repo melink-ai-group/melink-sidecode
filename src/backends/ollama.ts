@@ -1081,6 +1081,10 @@ export class OllamaBackend implements AgentBackend {
               ...(local ? { apiKeyEnv: OPENCODE_LOCAL_API_KEY_ENV } : {}),
               signal: controller.signal,
               streamActivity: true,
+              onZvecGrepSkipped: () => this.events.fire({
+                type: 'notice', backendId: this.id, threadId: handle.threadId, level: 'info',
+                message: 'OpenCode could not connect to zvec-grep. This turn is continuing without it.'
+              }),
               decidePermission: opencodeRequiresApproval(permissionLevel, request.mode ?? 'agent')
                 ? (ask, signal) => this.decideOpencodePermission(handle.threadId, ask, signal)
                 : undefined,
@@ -1508,6 +1512,8 @@ export class OllamaBackend implements AgentBackend {
         }
         break;
       case 'step-start':
+        this.events.fire({ type: 'turn/stepStarted', backendId: this.id, threadId, turnId });
+        break;
       case 'unknown':
       case 'malformed':
         break;

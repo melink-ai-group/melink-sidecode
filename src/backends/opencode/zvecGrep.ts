@@ -19,6 +19,7 @@ import { rewriteLegacyZvecCommand } from './opencodeConfigText.ts';
 import {
   zvecGrepOpencodeServer,
   ZVEC_GREP_MCP_SERVER,
+  ZVEC_GREP_START_TIMEOUT_MS,
   type OpencodeLocalMcpServer
 } from '../../skills/opencodeMcp.ts';
 import {
@@ -265,6 +266,37 @@ export function runCommandAt(
  */
 const SERVER_PROBE_TTL_MS = 60_000;
 const serverProbeCache = new Map<string, { at: number; result: McpProbeResult }>();
+const turnProbeFailures = new Map<string, number>();
+const MAX_TURN_PROBE_FAILURES = 64;
+let probeGeneration = 0;
+
+export function invalidateZvecGrepServerProbe(): void {
+  serverProbeCache.clear();
+  turnProbeFailures.clear();
+  probeGeneration++;
+}
+
+/** Back off failed startup probes for the same command in the same workspace. */
+export async function zvecGrepAvailableForTurn(
+  server: OpencodeLocalMcpServer, cwd: string, signal?: AbortSignal
+): Promise<boolean> {
+  if (signal?.aborted) return false;
+  const key = JSON.stringify([cwd, server.command, server.environment]);
+  const retryAt = turnProbeFailures.get(key);
+  if (retryAt !== undefined && performance.now() < retryAt) return false;
+  turnProbeFailures.delete(key);
+
+  const generation = probeGeneration;
+  const result = await probeOpencodeServer(server, { cwd, timeoutMs: ZVEC_GREP_START_TIMEOUT_MS, signal });
+  if (!result.ok && !signal?.aborted && generation === probeGeneration) {
+    if (turnProbeFailures.size >= MAX_TURN_PROBE_FAILURES) {
+      const oldest = turnProbeFailures.keys().next();
+      if (!oldest.done) turnProbeFailures.delete(oldest.value);
+    }
+    turnProbeFailures.set(key, performance.now() + SERVER_PROBE_TTL_MS);
+  }
+  return result.ok;
+}
 
 async function probeServerOnce(server: OpencodeLocalMcpServer): Promise<McpProbeResult> {
   const key = server.command.join('\u0000');
@@ -486,7 +518,7 @@ async function enableZvecGrep(
     await upsertOpencodeMcpServer(ZVEC_GREP_MCP_SERVER, server, ctx.userConfig);
     // The saved entry just changed; re-probe instead of reusing an earlier
     // failure for the same binary.
-    serverProbeCache.clear();
+    invalidateZvecGrepServerProbe();
   } catch {
     await rollbackZvecEntry(before, ctx.userConfig);
     return {

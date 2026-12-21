@@ -48,6 +48,7 @@ import {
 
 export function SettingsScreen({
   settings,
+  availability,
   connectionTest,
   settingsSave,
   onBack,
@@ -101,6 +102,8 @@ export function SettingsScreen({
   // The provider tab is view state and does not change the draft.
   const [providerTab, setProviderTab] = useState<ProviderTab>(() => providerTabForSection(settingsProvider));
   const [skillTab, setSkillTab] = useState<'skill-browser' | 'skill-ast-grep' | 'skill-zvec-grep'>('skill-browser');
+  const [astInstallSource, setAstInstallSource] = useState<Draft['astGrepCliSource']>();
+  const [zvecInstallSource, setZvecInstallSource] = useState<Draft['zvecGrepCliSource']>();
   const backRef = useRef<HTMLButtonElement>(null);
   const lastSettingsRef = useRef<SettingsSnapshot | undefined>(undefined);
 
@@ -153,11 +156,22 @@ export function SettingsScreen({
       return;
     }
     setDraft((current) =>
-      current && current.astGrepPath !== installedPath
+      current && current.astGrepCliSource === 'local' && current.astGrepPath !== installedPath
         ? { ...current, astGrepPath: installedPath }
         : current
     );
   }, [astGrepInstall]);
+
+  useEffect(() => {
+    const installedPath = zvecGrepInstall?.ok ? zvecGrepInstall.path : undefined;
+    if (installedPath) {
+      setDraft((current) =>
+        current && current.zvecGrepCliSource === 'local' && current.zvecGrepPath !== installedPath
+          ? { ...current, zvecGrepPath: installedPath }
+          : current
+      );
+    }
+  }, [zvecGrepInstall]);
 
   useEffect(() => {
     backRef.current?.focus();
@@ -331,6 +345,12 @@ export function SettingsScreen({
   // its own: it renders the notice the host echoed, or nothing.
   const noticeFor = (field: keyof SettingsPatch): string | undefined => noticeForField(field, notices);
   const modelOptions = flattenModels(settings.models);
+  const dictationProviders = availability.filter((provider) =>
+    provider.status === 'available' && provider.enabled !== false && settings.models[provider.id]?.length
+  );
+  const savedDictationAvailable = dictationProviders.some(({ id }) =>
+    settings.models[id].some(({ id: model }) => `${id}|${model}` === draft.dictationModel)
+  );
   const runtimeView = opencodeRuntimeView(settings.opencode, {
     source: draft.opencodeCliSource
   });
@@ -1317,32 +1337,31 @@ export function SettingsScreen({
                 className="select"
                 id="dictation-model"
                 value={draft.dictationModel}
+                aria-describedby="dictation-model-help"
                 onChange={(event) => update('dictationModel', event.target.value)}
               >
                 <option value="">None</option>
-                {(['ollama', 'codex'] as const).map((backendId) => {
-                  const options = modelOptions.filter((option) => option.backendId === backendId);
-                  const savedHere = draft.dictationModel.startsWith(`${backendId}|`);
-                  if (options.length === 0 && !savedHere) {
-                    return null;
-                  }
-                  const known = options.some((option) => `${backendId}|${option.id}` === draft.dictationModel);
-                  return (
-                    <optgroup label={backendId === 'ollama' ? 'Ollama' : 'Codex'} key={backendId}>
-                      {!known && draft.dictationModel.startsWith(`${backendId}|`) ? (
-                        <option value={draft.dictationModel}>{draft.dictationModel.slice(backendId.length + 1)}</option>
-                      ) : null}
-                      {options.map((option) => (
-                        <option value={`${backendId}|${option.id}`} key={`${backendId}|${option.id}`}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                  );
-                })}
+                {draft.dictationModel && !savedDictationAvailable ? (
+                  <option value={draft.dictationModel} disabled>
+                    {draft.dictationModel.slice(draft.dictationModel.indexOf('|') + 1)} (unavailable)
+                  </option>
+                ) : null}
+                {dictationProviders.map(({ id, label }) => (
+                  <optgroup label={label} key={id}>
+                    {settings.models[id].map((option) => (
+                      <option value={`${id}|${option.id}`} key={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
               </select>
-              <p className="field-help">
-                This model only cleans dictated text. It does not answer. Choose an Ollama or Codex model. None disables the microphone.
+              <p className="field-help" id="dictation-model-help">
+                {draft.dictationModel && !savedDictationAvailable
+                  ? 'The selected model is unavailable. Choose a model from an enabled provider.'
+                  : dictationProviders.length === 0
+                    ? 'Enable and connect a provider to choose a dictation model.'
+                    : 'Choose a model to clean up dictated text. None disables the microphone.'}
               </p>
             </div>
           </div>
@@ -1712,12 +1731,12 @@ export function SettingsScreen({
               probeVersion={astProbe.version}
               installLabel={astInstallLabel}
               installPending={astGrepInstall?.pending === true}
-              onInstall={() =>
-                astProbe.status === 'detected'
-                  ? onUpgradeAstGrep(astCliDraft)
-                  : onInstallAstGrep(astCliDraft)
-              }
-              installResult={astGrepInstall && !astGrepInstall.pending ? astGrepInstall : undefined}
+              onInstall={() => {
+                setAstInstallSource(astCliDraft.cliSource);
+                if (astProbe.status === 'detected') onUpgradeAstGrep(astCliDraft);
+                else onInstallAstGrep(astCliDraft);
+              }}
+              installResult={astInstallSource === astCliDraft.cliSource && !astGrepInstall?.pending ? astGrepInstall : undefined}
               testPending={astTest?.pending === true}
               testResult={astTest && !astTest.pending ? astTest : undefined}
               onTest={() => onSkillAction('astGrep', 'test', astCliDraft)}
@@ -1752,8 +1771,11 @@ export function SettingsScreen({
               probeVersion={zvecProbe.version}
               installLabel={zvecInstallLabel}
               installPending={zvecGrepInstall?.pending === true}
-              onInstall={() => onInstallZvecGrep(zvecCliDraft)}
-              installResult={zvecGrepInstall && !zvecGrepInstall.pending ? zvecGrepInstall : undefined}
+              onInstall={() => {
+                setZvecInstallSource(zvecCliDraft.cliSource);
+                onInstallZvecGrep(zvecCliDraft);
+              }}
+              installResult={zvecInstallSource === zvecCliDraft.cliSource && !zvecGrepInstall?.pending ? zvecGrepInstall : undefined}
               testPending={zvecTest?.pending === true}
               testResult={zvecTest && !zvecTest.pending ? zvecTest : undefined}
               onTest={() => onSkillAction('zvecGrep', 'test', zvecCliDraft)}
