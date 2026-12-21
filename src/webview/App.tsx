@@ -2444,6 +2444,14 @@ export function App(): JSX.Element {
         onClearToken={clearOllamaToken}
         onSaveZenToken={saveOpencodeZenToken}
         onClearZenToken={clearOpencodeZenToken}
+        onSaveGoToken={(value) => {
+          dispatch({ type: 'clearConnectionTest', backendId: 'opencode-go' });
+          bridge.post({ type: 'setOpencodeGoToken', value });
+        }}
+        onClearGoToken={() => {
+          dispatch({ type: 'clearConnectionTest', backendId: 'opencode-go' });
+          bridge.post({ type: 'clearOpencodeGoToken' });
+        }}
         onTestConnection={testConnection}
         onValidateCodexVersion={validateCodexVersion}
         opencodeUpgrade={state.opencodeUpgrade}
@@ -2742,7 +2750,7 @@ export function App(): JSX.Element {
             <QueuedTurns
               entries={state.queuedTurns}
               onCancel={cancelQueuedTurn}
-              onEscalate={active?.id === 'codex' || active?.id === 'opencode'
+              onEscalate={active?.id === 'codex' || active?.id === 'opencode' || active?.id === 'opencode-go'
                 ? (id) => bridge.post({ type: 'escalateQueuedTurn', id })
                 : undefined}
               canEscalate={state.busy && active?.status === 'available' && !state.restoring && !pending && !asking && !state.modeSwitch}

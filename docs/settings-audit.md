@@ -81,6 +81,8 @@ server and reads `zg status`.
 | `melink.context.maxBytes` | number, `20480` | **Present** — Context → Maximum context size | `contextSettings()` → `ProjectContext` overall cap and `ContextDelivery` render budget |
 | `melink.context.exclude` | array, *(empty)* | **Present** — Context → Ignore patterns | `VscodeProjectContextHost.userExclude()` → `ProjectContext` glob options, additive to the built-in set |
 | `melink.review.diffReview` | boolean, `false`, application scope | **Legacy fallback** - surfaced in Orchestration -> Reviewing; read only while `melink.orchestration.reviewing` is unset | `SidebarViewProvider.diffReviewEnabled()` -> `reviewFinishedTurn()` on live turn finish; off means no input is built, no runner is called, and nothing is stored |
+| `melink.opencodeGo.enabled` | boolean, `true` | **Present** - Providers -> OpenCode Go/Plus -> Enabled | `BackendRegistry.probe` uses it for model-picker and new-chat availability |
+| `melink.opencodeGo.defaultModel` | string, *(empty)* | **Present** - Providers -> OpenCode Go/Plus -> Default model | `OpencodeBackend` uses it for new Go/Plus threads |
 | `melink.opencode.enabled` | boolean, `true` | **Present** - Providers -> OpenCode Zen -> Enabled | `BackendRegistry.probe` -> `BackendAvailability.enabled`; off hides OpenCode Zen from the model picker and new-chat selection |
 | `melink.opencode.defaultModel` | string, *(empty)* | **Present** - Providers -> OpenCode Zen -> Default model | `buildZenOpencodeConfig` model default; empty uses the first catalog model |
 | `melink.ollama.opencode.zvecGrep` | boolean, `false` | **Not on the screen** - legacy | read only when `melink.skills.zvecGrep` is unset |
@@ -116,6 +118,7 @@ server and reads `zg status`.
 | Secret | Store | On the screen | Consumer / write path |
 |---|---|---|---|
 | `melink.ollama.token` (`OLLAMA_TOKEN_SECRET_KEY`, `src/backends/secrets.ts`) | VS Code `SecretStorage` only | **Present** — Providers → Ollama Cloud → API key (masked, empty; only `hasToken` is sent to the webview) | Bearer credential for `melink.ollama.baseUrl` requests, including the opencode runtime child env. Written by the screen and `sideCode: Set Ollama Cloud token` via `context.secrets.store`; removed with `context.secrets.delete` |
+| `melink.opencodeGo.token` (`OPENCODE_GO_TOKEN_SECRET_KEY`) | VS Code `SecretStorage` only | **Present** - Providers -> OpenCode Go/Plus -> Go/Plus API key | `OpencodeBackend` reads it for subscription checks, the catalog, and turns |
 | `melink.opencode.zenToken` (`OPENCODE_ZEN_TOKEN_SECRET_KEY`, `src/backends/secrets.ts`) | VS Code `SecretStorage` only | **Present** — Providers → OpenCode Zen → Zen API key (optional, masked, empty; only `hasToken` is sent to the webview) | Paid-model Zen catalog and model requests (`OpencodeBackend`). Written by the screen and `sideCode: Set OpenCode Zen API key` via `context.secrets.store`; removed with `context.secrets.delete` |
 
 There is no second credential store and no `settings.json` write path for either

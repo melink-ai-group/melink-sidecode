@@ -2290,6 +2290,8 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
           message.type === 'clearOllamaToken' ||
           message.type === 'setOpencodeZenToken' ||
           message.type === 'clearOpencodeZenToken' ||
+          message.type === 'setOpencodeGoToken' ||
+          message.type === 'clearOpencodeGoToken' ||
           message.type === 'testConnection' ||
           message.type === 'validateCodexVersion' ||
           message.type === 'showAppSettings' ||
@@ -3094,6 +3096,16 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
         this.post({ type: 'settingsSave', pending: true });
         await this.saveSettings(message.patch, message.target);
         break;
+      case 'setOpencodeGoToken':
+      case 'clearOpencodeGoToken':
+        if (message.type === 'setOpencodeGoToken') {
+          await this.settings.setOpencodeGoToken(message.value);
+        } else {
+          await this.settings.clearOpencodeGoToken();
+        }
+        await this.registry.refresh();
+        await this.publishSettings();
+        break;
       case 'setOpencodeZenToken':
         await this.settings.setOpencodeZenToken(message.value);
         await this.registry.refresh();
@@ -3120,7 +3132,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
           ...(message.path !== undefined ? { path: message.path } : {})
         });
         this.post({ type: 'connectionTest', result });
-        if (message.backendId === 'opencode') {
+        if (message.backendId === 'opencode' || message.backendId === 'opencode-go') {
           this.post({ type: 'settings', settings: await this.settingsSnapshot() });
           this.post({ type: 'snapshot', availability: await this.registry.refresh() });
         }
@@ -4780,7 +4792,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
     const active = session?.activeThread;
     if (!session || session.disposed || !active || !(session.turnBusy || session.turnOpen) ||
         session.pendingApproval || session.pendingQuestion ||
-        (active.backendId !== 'codex' && active.backendId !== 'opencode')) {
+        (active.backendId !== 'codex' && active.backendId !== 'opencode' && active.backendId !== 'opencode-go')) {
       return;
     }
     const entry = this.userTurnQueues.get(session.id)?.find((turn) => turn.id === id);

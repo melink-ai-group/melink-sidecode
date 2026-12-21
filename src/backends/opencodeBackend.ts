@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { repoMapPrompt } from '../context/providerCopy.ts';
 import { isAbsolute, resolve } from 'node:path';
 import { createId, Emitter } from './base';
-import { OPENCODE_ZEN_TOKEN_SECRET_KEY } from './secrets';
+import { OPENCODE_GO_TOKEN_SECRET_KEY, OPENCODE_ZEN_TOKEN_SECRET_KEY } from './secrets';
 import { ThreadStore } from './threadStore';
 import { describeApproval, ruleFor, ruleScopeFor } from './approvals';
 import { safeModeDecision, storedRuleUnlessAsk } from './safeMode.ts';
@@ -53,7 +53,8 @@ import { quietTurnMessage, watchOpencodeQuiet } from './opencode/quiet';
 import type { OpencodeOutcome } from './opencode/runtime';
 import { fetchZenCatalog } from './opencode/zenCatalog';
 import { ProviderTimeoutError } from './probeTimeout';
-import { ZEN_API_KEY_ENV, ZEN_BASE_URL } from './opencode/zenConfig';
+import { GO_GATEWAY, ZEN_GATEWAY, buildZenOpencodeConfig } from './opencode/zenConfig';
+import { fetchGoCatalog, checkGoSubscription } from './opencode/goCatalog';
 import { opencodeRequiresApproval } from './opencode/config';
 import { readTrustedOpencodeCliSource, readTrustedOpencodePath } from '../config/settings.ts';
 
@@ -87,12 +88,13 @@ function opencodePrompt(
 }
 
 /**
- * OpenCode Zen provider: free models without a key, paid when a Zen API key is stored.
+ * OpenCode-hosted models with per-provider credentials and catalogs.
  * Turns run through the shared OpenCode CLI (same install as Ollama's nested runtime).
  */
 export class OpencodeBackend implements AgentBackend {
-  readonly id = 'opencode';
-  readonly label = 'OpenCode Zen';
+  readonly id: 'opencode' | 'opencode-go';
+  readonly label: string;
+  private readonly gateway: typeof ZEN_GATEWAY;
   readonly badge = 'OpenCode';
   readonly hasApprovalChannel = true;
   readonly permissionLevels: readonly PermissionLevel[] = ['read-only', 'default', 'unrestricted'];
@@ -124,13 +126,29 @@ export class OpencodeBackend implements AgentBackend {
    */
   private readonly appliedModes = new Map<string, DefaultMode>();
   private sideFlight?: AbortController;
+  private goCatalogCache?: { token: string; at: number; models: BackendModel[] };
   private catalogCache?: { at: number; models: BackendModel[]; includePaid: boolean };
 
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly store?: ThreadStore,
-    private readonly approvals?: ApprovalStore
-  ) {}
+    private readonly approvals?: ApprovalStore,
+    id: 'opencode' | 'opencode-go' = 'opencode'
+  ) {
+    this.id = id;
+    this.gateway = id === 'opencode-go' ? GO_GATEWAY : ZEN_GATEWAY;
+    this.label = this.gateway.label;
+  }
+
+  private get requiresKey(): boolean {
+    return this.id === 'opencode-go';
+  }
+
+  private get missingKeyMessage(): string {
+    return this.requiresKey
+      ? 'Add an OpenCode Go/Plus API key in Settings.'
+      : 'That model needs an OpenCode Zen API key. Add one in Settings, or pick a free model.';
+  }
 
   /**
    * Executable every opencode spawn uses.
@@ -155,11 +173,11 @@ export class OpencodeBackend implements AgentBackend {
   }
 
   private get defaultModel(): string {
-    return vscode.workspace.getConfiguration('melink.opencode').get<string>('defaultModel', '');
+    return vscode.workspace.getConfiguration(this.requiresKey ? 'melink.opencodeGo' : 'melink.opencode').get<string>('defaultModel', '');
   }
 
   private async token(): Promise<string | undefined> {
-    return this.context.secrets.get(OPENCODE_ZEN_TOKEN_SECRET_KEY);
+    return this.context.secrets.get(this.requiresKey ? OPENCODE_GO_TOKEN_SECRET_KEY : OPENCODE_ZEN_TOKEN_SECRET_KEY);
   }
 
   async listApprovalRules(): Promise<ApprovalRule[]> {
@@ -204,6 +222,9 @@ export class OpencodeBackend implements AgentBackend {
         'The opencode CLI was not found. Install it under Settings → CLI, then try again.'
       );
     }
+    if (this.requiresKey && !(await this.token())) {
+      throw new BackendError('unauthenticated', this.missingKeyMessage);
+    }
     return true;
   }
 
@@ -217,6 +238,14 @@ export class OpencodeBackend implements AgentBackend {
       };
     }
     const token = await this.token();
+    if (this.requiresKey) {
+      if (!token) {
+        this.goCatalogCache = undefined;
+        return { authenticated: false, detail: this.missingKeyMessage };
+      }
+      await checkGoSubscription(token);
+      return { authenticated: true, detail: 'OpenCode Go/Plus subscription connected.' };
+    }
     if (token) {
       return {
         authenticated: true,
@@ -239,23 +268,35 @@ export class OpencodeBackend implements AgentBackend {
       };
     }
     try {
-      const models = await this.loadCatalog(Boolean(await this.token()));
+      const token = await this.token();
+      if (this.requiresKey && token) {
+        await checkGoSubscription(token);
+      }
+      const models = await this.loadCatalog(token, true);
       if (models.length === 0) {
         return {
           backendId: this.id,
           outcome: 'provider',
-          message: 'Connected to the CLI, but no OpenCode Zen models were returned.'
+          message: `Connected to the CLI, but no ${this.label} models were returned.`
         };
       }
-      const token = await this.token();
       return {
         backendId: this.id,
         outcome: 'ok',
-        message: token
+        message: this.requiresKey
+          ? `${this.label} connected (${models.length} models).`
+          : token
           ? `OpenCode ready (${models.length} models, Zen key stored).`
           : `OpenCode ready (${models.length} free models). Add a Zen API key for paid models.`
       };
     } catch (error) {
+      if (error instanceof BackendError && error.code !== 'unavailable') {
+        return {
+          backendId: this.id,
+          outcome: error.code === 'unauthenticated' ? 'invalid-key' : 'provider',
+          message: error.message
+        };
+      }
       if (error instanceof ProviderTimeoutError) {
         return {
           backendId: this.id,
@@ -266,23 +307,37 @@ export class OpencodeBackend implements AgentBackend {
       return {
         backendId: this.id,
         outcome: 'network',
-        message: error instanceof Error ? error.message : 'Could not reach the OpenCode Zen catalog.'
+        message: error instanceof Error ? error.message : `Could not reach the ${this.label} catalog.`
       };
     }
   }
 
   async listModels(): Promise<BackendModel[]> {
     await this.isAuthenticated();
-    return this.loadCatalog(Boolean(await this.token()));
+    return this.loadCatalog(await this.token());
   }
 
   async modelCapabilities(modelId: string): Promise<ModelCapabilities | undefined> {
-    const models = await this.loadCatalog(Boolean(await this.token()));
+    const models = await this.loadCatalog(await this.token());
     return models.find((model) => model.id === modelId)?.capabilities;
   }
 
-  private async loadCatalog(includePaid: boolean): Promise<BackendModel[]> {
+  private async loadCatalog(token?: string, refresh = false): Promise<BackendModel[]> {
     const now = Date.now();
+    if (this.requiresKey) {
+      if (!token) {
+        this.goCatalogCache = undefined;
+        throw new BackendError('unauthenticated', this.missingKeyMessage);
+      }
+      const cached = this.goCatalogCache;
+      if (!refresh && cached?.token === token && now - cached.at < 60_000) {
+        return cached.models;
+      }
+      const models = await fetchGoCatalog(token);
+      this.goCatalogCache = { at: now, models, token };
+      return models;
+    }
+    const includePaid = Boolean(token);
     if (
       this.catalogCache &&
       this.catalogCache.includePaid === includePaid &&
@@ -296,12 +351,15 @@ export class OpencodeBackend implements AgentBackend {
   }
 
   async startThread(options?: StartThreadOptions): Promise<ThreadHandle> {
+    let model = options?.model ?? this.defaultModel;
+    if (this.requiresKey && !model) {
+      model = (await this.listModels())[0]?.id ?? '';
+    }
     const threadId = createId('opencode_thread');
     if (options?.internalSubagent) {
       this.store?.markInternalThread(this.id, threadId);
     }
     this.threads.add(threadId);
-    const model = options?.model ?? this.defaultModel;
     const handle: ThreadHandle = { backendId: this.id, threadId, model: model || undefined };
     this.events.fire({ type: 'thread/started', backendId: this.id, threadId, model: model || undefined });
     return handle;
@@ -382,23 +440,24 @@ export class OpencodeBackend implements AgentBackend {
   async summarize(request: CompactRequest): Promise<string> {
     const model = request.model ?? this.defaultModel;
     if (!model) {
-      throw new BackendError('provider', 'No OpenCode Zen model selected.');
+      throw new BackendError('provider', `No ${this.label} model selected.`);
     }
-    const models = await this.loadCatalog(Boolean(await this.token()));
+    const token = (await this.token()) ?? '';
+    const models = await this.loadCatalog(token);
     const entry = models.find((item) => item.id === model);
-    const hasToken = Boolean(await this.token());
+    const hasToken = Boolean(token);
     if (!entry) {
       throw new BackendError(
         hasToken ? 'provider' : 'unauthenticated',
         hasToken
-          ? `OpenCode Zen no longer reports the model "${model}".`
-          : 'That model needs an OpenCode Zen API key. Add one in Settings, or pick a free model.'
+          ? `${this.label} no longer reports the model "${model}".`
+          : this.missingKeyMessage
       );
     }
     if (!entry.free && !hasToken) {
       throw new BackendError(
         'unauthenticated',
-        'That model needs an OpenCode Zen API key. Add one in Settings, or pick a free model.'
+        this.missingKeyMessage
       );
     }
     const source = fitCompactionSource(
@@ -409,7 +468,6 @@ export class OpencodeBackend implements AgentBackend {
       throw new BackendError('provider', 'There is no conversation to compact.');
     }
 
-    const token = (await this.token()) ?? '';
     const controller = new AbortController();
     this.sideFlight = controller;
     try {
@@ -417,7 +475,7 @@ export class OpencodeBackend implements AgentBackend {
       if (token) {
         headers.Authorization = `Bearer ${token}`;
       }
-      const response = await fetch(`${ZEN_BASE_URL}/chat/completions`, {
+      const response = await fetch(`${this.gateway.baseUrl}/chat/completions`, {
         method: 'POST',
         signal: controller.signal,
         headers,
@@ -431,10 +489,10 @@ export class OpencodeBackend implements AgentBackend {
         })
       });
       if (response.status === 401 || response.status === 403) {
-        throw new BackendError('unauthenticated', 'Your OpenCode Zen API key was rejected.');
+        throw new BackendError('unauthenticated', `Your ${this.label} API key was rejected.`);
       }
       if (!response.ok) {
-        throw new BackendError('provider', `OpenCode Zen returned ${response.status} during compaction.`);
+        throw new BackendError('provider', `${this.label} returned ${response.status} during compaction.`);
       }
       const body = (await response.json()) as {
         choices?: Array<{ message?: { content?: string } }>;
@@ -457,7 +515,7 @@ export class OpencodeBackend implements AgentBackend {
       }
       throw new BackendError(
         'provider',
-        error instanceof Error ? error.message : 'OpenCode Zen compaction failed.'
+        error instanceof Error ? error.message : `${this.label} compaction failed.`
       );
     } finally {
       if (this.sideFlight === controller) {
@@ -470,10 +528,10 @@ export class OpencodeBackend implements AgentBackend {
     await this.isAuthenticated();
     const token = (await this.token()) ?? '';
     const turnId = createId('opencode_turn');
-    const model = request.model ?? this.defaultModel;
+    const model = request.model ?? (this.requiresKey ? handle.model : undefined) ?? this.defaultModel;
     this.events.fire({ type: 'turn/started', backendId: this.id, threadId: handle.threadId, turnId });
     if (!model) {
-      const failure = new BackendError('provider', 'No OpenCode Zen model selected.');
+      const failure = new BackendError('provider', `No ${this.label} model selected.`);
       this.events.fire({
         type: 'turn/interrupted',
         backendId: this.id,
@@ -491,7 +549,7 @@ export class OpencodeBackend implements AgentBackend {
 
     let models: BackendModel[];
     try {
-      models = await this.loadCatalog(Boolean(token));
+      models = await this.loadCatalog(token);
     } catch (error) {
       this.failTurn(handle, '', turnId, this.categorize(error));
       throw error;
@@ -501,8 +559,8 @@ export class OpencodeBackend implements AgentBackend {
       const failure = new BackendError(
         token ? 'provider' : 'unauthenticated',
         token
-          ? `OpenCode Zen no longer reports the model "${model}".`
-          : 'That model needs an OpenCode Zen API key. Add one in Settings, or pick a free model.'
+          ? `${this.label} no longer reports the model "${model}".`
+          : this.missingKeyMessage
       );
       this.failTurn(handle, '', turnId, this.categorize(failure));
       throw failure;
@@ -510,13 +568,12 @@ export class OpencodeBackend implements AgentBackend {
     if (!selected.free && !token) {
       const failure = new BackendError(
         'unauthenticated',
-        'That model needs an OpenCode Zen API key. Add one in Settings, or pick a free model.'
+        this.missingKeyMessage
       );
       this.failTurn(handle, '', turnId, this.categorize(failure));
       throw failure;
     }
 
-    const { buildZenOpencodeConfig } = await import('./opencode/zenConfig.ts');
     const { runOpencodeTurn } = await import('./opencode/runtime.ts');
     const { browserCommand } = await import('../browser/skill.ts');
     const browser = await browserCommand('opencode');
@@ -538,7 +595,7 @@ export class OpencodeBackend implements AgentBackend {
       ...(skills.mcp ? { skillMcp: skills.mcp } : {}),
       ...(Object.keys(skills.permissions).length > 0 ? { skillPermissions: skills.permissions } : {}),
       ...(skills.astGrep ? { astGrepSkill: true } : {})
-    });
+    }, this.gateway);
     if (built.reasoningUnsupported) {
       this.events.fire({
         type: 'notice',
@@ -600,7 +657,7 @@ export class OpencodeBackend implements AgentBackend {
               prompt,
               sessionId: resumeId,
               token,
-              apiKeyEnv: ZEN_API_KEY_ENV,
+              apiKeyEnv: this.gateway.apiKeyEnv,
               signal: controller.signal,
               streamActivity: true,
               decidePermission: opencodeRequiresApproval(permissionLevel, request.mode ?? 'agent')
@@ -1038,7 +1095,7 @@ export class OpencodeBackend implements AgentBackend {
       case 'unauthenticated':
         return {
           code: 'unauthenticated',
-          message: 'Your OpenCode Zen API key was rejected. It may be expired or revoked.'
+          message: `Your ${this.label} API key was rejected. It may be expired or revoked.`
         };
       case 'permission':
         return {
@@ -1134,7 +1191,7 @@ export class OpencodeBackend implements AgentBackend {
       }
       return { code: 'provider', message: error.message };
     }
-    return { code: 'provider', message: 'OpenCode Zen request failed.' };
+    return { code: 'provider', message: `${this.label} request failed.` };
   }
 
   onEvent(listener: (event: AgentEvent) => void): Disposable {

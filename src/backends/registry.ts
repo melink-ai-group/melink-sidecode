@@ -36,6 +36,7 @@ const PROVIDER_ENABLED_KEYS: Record<string, string> = {
   ollama: 'melink.ollama.enabled',
   'ollama-local': 'melink.ollamaLocal.enabled',
   opencode: 'melink.opencode.enabled',
+  'opencode-go': 'melink.opencodeGo.enabled',
   codex: 'melink.codex.enabled'
 };
 
@@ -84,6 +85,7 @@ export class BackendRegistry implements Disposable {
       new OllamaBackend(context, this.store, this.approvals),
       new OllamaBackend(context, this.store, this.approvals, undefined, OLLAMA_LOCAL_PROFILE),
       new OpencodeBackend(context, this.store, this.approvals),
+      new OpencodeBackend(context, this.store, this.approvals, 'opencode-go'),
       new CodexBackend(this.store, this.approvals, () => this.codexVersions.list())
     ];
     for (const backend of this.backends) {

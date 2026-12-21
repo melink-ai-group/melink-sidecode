@@ -69,16 +69,17 @@ test('the assistant speaker label uses the meLink brand', async () => {
   }
 });
 
-test('the docs describe all four providers and the OpenCode Zen key command', async () => {
+test('the docs describe all five providers and the OpenCode Zen key command', async () => {
   const readme = await read('README.md');
   const usage = await read('docs/usage.md');
   for (const [name, text] of [
     ['README.md', readme],
     ['docs/usage.md', usage]
   ] as const) {
-    assert.match(text, /four providers/i, `${name} must name four providers`);
+    assert.match(text, /five providers/i, `${name} must name five providers`);
     assert.match(text, /Ollama Local/, `${name} must name Ollama Local`);
     assert.match(text, /OpenCode Zen/, `${name} must name OpenCode Zen`);
+    assert.match(text, /OpenCode Go\/Plus/, `${name} must name OpenCode Go/Plus`);
     assert.match(text, /melink\.setOpencodeZenToken/, `${name} must document the Zen token command`);
     assert.match(text, /melink\.opencode\.zenToken/, `${name} must document the Zen secret key`);
     assert.match(text, /free models/i, `${name} must say free Zen models need no key`);
@@ -87,12 +88,13 @@ test('the docs describe all four providers and the OpenCode Zen key command', as
   // unauthenticated provider in the picker.
 });
 
-test('the marketplace description names all four providers', async () => {
+test('the marketplace description names all five providers', async () => {
   const packageJson = JSON.parse(await read('package.json')) as { description?: string };
   assert.match(packageJson.description ?? '', /Ollama Cloud/);
   assert.match(packageJson.description ?? '', /Ollama Local/);
   assert.match(packageJson.description ?? '', /OpenAI Codex CLI/);
   assert.match(packageJson.description ?? '', /OpenCode Zen/);
+  assert.match(packageJson.description ?? '', /OpenCode Go\/Plus/);
 });
 
 test('OpenCode Zen stays available without a key and exposes the approval channel', async () => {

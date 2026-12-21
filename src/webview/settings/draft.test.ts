@@ -20,6 +20,7 @@ function snapshot(): SettingsSnapshot {
       enabled: true,
       status: 'available'
     },
+    opencodeGo: { enabled: true, defaultModel: '', hasToken: false, status: 'unauthenticated' },
     opencodeZen: { defaultModel: 'big-pickle', hasToken: false, enabled: true, status: 'available' },
     codex: { path: 'codex', defaultModel: 'gpt-5-codex', enabled: true, status: 'available' },
     opencode: {
@@ -97,6 +98,11 @@ function applied(settings: SettingsSnapshot, patch: SettingsPatch): SettingsSnap
       enabled: patch.ollamaLocalEnabled ?? settings.ollamaLocal.enabled,
       baseUrl: patch.ollamaLocalBaseUrl ?? settings.ollamaLocal.baseUrl,
       defaultModel: patch.ollamaLocalDefaultModel ?? settings.ollamaLocal.defaultModel
+    },
+    opencodeGo: {
+      ...settings.opencodeGo,
+      enabled: patch.opencodeGoEnabled ?? settings.opencodeGo.enabled,
+      defaultModel: patch.opencodeGoDefaultModel ?? settings.opencodeGo.defaultModel
     },
     opencodeZen: {
       ...settings.opencodeZen,

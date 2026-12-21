@@ -1,7 +1,7 @@
 {
   "name": "melink-sidecode",
   "displayName": "sideCode",
-  "description": "sideCode is one agent chat sidebar for VS Code and Open VSX hosts, driving Ollama Cloud, Ollama Local, the OpenAI Codex CLI, and OpenCode Zen.",
+  "description": "sideCode is one agent chat sidebar for VS Code and Open VSX hosts, driving Ollama Cloud, Ollama Local, the OpenAI Codex CLI, OpenCode Zen, and OpenCode Go/Plus.",
   "version": "0.4.0",
   "publisher": "melink",
   "icon": "media/melink-logo.png",
@@ -175,6 +175,16 @@
           "type": "boolean",
           "default": true,
           "description": "Show OpenCode Zen in the model picker and use it for new conversations."
+        },
+        "melink.opencodeGo.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show OpenCode Go/Plus in the model picker and use it for new conversations."
+        },
+        "melink.opencodeGo.defaultModel": {
+          "type": "string",
+          "default": "",
+          "description": "Default OpenCode Go/Plus model. Leave empty to use the first model in the catalog."
         },
         "melink.ollama.opencode.path": {
           "type": "string",

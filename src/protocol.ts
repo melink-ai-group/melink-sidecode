@@ -136,6 +136,7 @@ export interface SettingsSnapshot {
    * OpenCode Zen as a model provider (free + paid). Distinct from `opencode`,
    * which reports the shared agentic runtime CLI.
    */
+  opencodeGo: SettingsSnapshot['opencodeZen'];
   opencodeZen: {
     defaultModel: string;
     hasToken: boolean;
@@ -291,6 +292,8 @@ export interface SettingsPatch {
   ollamaLocalBaseUrl?: string;
   ollamaLocalDefaultModel?: string;
   opencodeEnabled?: boolean;
+  opencodeGoEnabled?: boolean;
+  opencodeGoDefaultModel?: string;
   opencodeDefaultModel?: string;
   codexEnabled?: boolean;
   codexPath?: string;
@@ -378,7 +381,7 @@ export interface ModeSnapshot {
  * A provider page the settings screen can open directly, so a failure action
  * lands on the provider that failed rather than on Cloud.
  */
-export type SettingsSection = 'codex' | 'ollama-local';
+export type SettingsSection = 'codex' | 'ollama-local' | 'opencode-go';
 
 /**
  * Result of an on-demand authenticated call. `outcome` lets the UI name the
@@ -874,6 +877,8 @@ export type WebviewToHostMessage =
   | { type: 'clearOllamaToken' }
   | { type: 'setOpencodeZenToken'; value: string }
   | { type: 'clearOpencodeZenToken' }
+  | { type: 'setOpencodeGoToken'; value: string }
+  | { type: 'clearOpencodeGoToken' }
   | {
       type: 'testConnection';
       backendId: string;

@@ -136,6 +136,9 @@ export function planSettingsWrites(
     write('ollamaLocalEnabled', `${OLLAMA_LOCAL_SECTION}.enabled`, patch.ollamaLocalEnabled === true);
   }
 
+  if (patch.opencodeGoEnabled !== undefined) {
+    write('opencodeGoEnabled', 'melink.opencodeGo.enabled', patch.opencodeGoEnabled === true);
+  }
   if (patch.opencodeEnabled !== undefined) {
     write('opencodeEnabled', `${OPENCODE_SECTION}.enabled`, patch.opencodeEnabled === true);
   }
@@ -175,6 +178,9 @@ export function planSettingsWrites(
     );
   }
 
+  if (patch.opencodeGoDefaultModel !== undefined) {
+    write('opencodeGoDefaultModel', 'melink.opencodeGo.defaultModel', patch.opencodeGoDefaultModel.trim());
+  }
   if (patch.opencodeDefaultModel !== undefined) {
     write('opencodeDefaultModel', `${OPENCODE_SECTION}.defaultModel`, patch.opencodeDefaultModel.trim());
   }

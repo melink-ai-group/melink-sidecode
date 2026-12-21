@@ -1,10 +1,13 @@
 import type { ConnectionTestResult, SettingsPatch, SettingsSection, SettingsSnapshot } from '../../protocol';
 import type { SettingsSaveState } from './SaveFooter';
 
-export type ProviderTab = 'provider-ollama' | 'provider-local' | 'provider-opencode' | 'provider-codex';
+export type ProviderTab = 'provider-ollama' | 'provider-local' | 'provider-opencode' | 'provider-opencode-go' | 'provider-codex';
 
 /** Map the section a failure action asked for to the Providers nested tab. */
 export function providerTabForSection(section: SettingsSection | undefined): ProviderTab {
+  if (section === 'opencode-go') {
+    return 'provider-opencode-go';
+  }
   if (section === 'codex') {
     return 'provider-codex';
   }
@@ -25,6 +28,8 @@ export interface SettingsScreenProps {
   onClearToken: () => void;
   onSaveZenToken: (value: string) => void;
   onClearZenToken: () => void;
+  onSaveGoToken: (value: string) => void;
+  onClearGoToken: () => void;
   onTestConnection: (
     backendId: string,
     draft?: { cliSource: 'local' | 'bundled' | 'bundled-v2'; path: string }

@@ -58,13 +58,15 @@ arm64 and Linux arm64 are not published.
 
 ## Providers
 
-The sidebar can talk to four providers, independently:
+The sidebar can talk to five providers, independently:
 
 - **Ollama Cloud** — hosted models, needs a token.
 - **Ollama Local** — a local Ollama server; no key, but it must expose `/v1`.
 - **OpenAI Codex CLI** — the local `codex` CLI, needs the CLI installed and signed in.
 - **OpenCode Zen** — the shared `opencode` CLI; free models need no key, and paid
   models need a Zen API key.
+- **OpenCode Go/Plus** — the shared `opencode` CLI and an API key with Go or Go
+  Plus access. Save the key under **Settings → Providers → OpenCode Go/Plus**.
 
 There are four possible states per provider:
 
@@ -345,6 +347,8 @@ settings (**sideCode: Open settings**).
 | `melink.ollamaLocal.baseUrl` | `http://localhost:11434` | Local Ollama server address. Application scope: a workspace cannot redirect local prompts. |
 | `melink.ollamaLocal.enabled` | `true` | Show Ollama Local in the model picker and use it for new conversations. |
 | `melink.ollamaLocal.defaultModel` | *(empty)* | Default local model; empty uses the first model the local server reports. |
+| `melink.opencodeGo.enabled` | `true` | Providers -> OpenCode Go/Plus -> Enabled |
+| `melink.opencodeGo.defaultModel` | *(empty)* | Providers -> OpenCode Go/Plus -> Default model |
 | `melink.opencode.enabled` | `true` | Show OpenCode Zen in the model picker and use it for new conversations. |
 | `melink.opencode.defaultModel` | *(empty)* | Default OpenCode Zen model; empty uses the first model in the catalog the app can show (free list without a key, full list with one). |
 | `melink.ollama.opencode.cliSource` | `local` | Shared opencode CLI source: `local` uses the path / PATH; `bundled` uses the sideCode download in extension global storage (survives closing VS Code). |
@@ -422,6 +426,8 @@ with its status word, duration, and any bounded failure detail or skipped reason
 | `melink.ollamaLocal.baseUrl` | `http://localhost:11434` | Providers -> Ollama Local -> Base URL |
 | `melink.ollamaLocal.enabled` | `true` | Providers -> Ollama Local -> Enabled |
 | `melink.ollamaLocal.defaultModel` | *(empty)* | Providers -> Ollama Local -> Default model |
+| `melink.opencodeGo.enabled` | `true` | Providers -> OpenCode Go/Plus -> Enabled |
+| `melink.opencodeGo.defaultModel` | *(empty)* | Providers -> OpenCode Go/Plus -> Default model |
 | `melink.opencode.enabled` | `true` | Providers -> OpenCode Zen -> Enabled |
 | `melink.opencode.defaultModel` | *(empty)* | Defaults -> Default model (OpenCode Zen) |
 | `melink.ollama.opencode.cliSource` | `local` | CLI -> Source |
@@ -458,6 +464,7 @@ with its status word, duration, and any bounded failure detail or skipped reason
 | `melink.skills.astGrep.cliSource` | `local` | Skills -> ast-grep -> Source |
 | `melink.skills.astGrep.path` | `ast-grep` | Skills -> ast-grep -> CLI path |
 | `melink.ollama.token` (secret, not a setting) | *(none)* | Providers -> Ollama Cloud -> API key (Save / Clear); stored in VS Code `SecretStorage` |
+| `melink.opencodeGo.token` (secret, not a setting) | *(none)* | Providers -> OpenCode Go/Plus -> Go/Plus API key (Save / Clear), stored in VS Code `SecretStorage` |
 | `melink.opencode.zenToken` (secret, not a setting) | *(none)* | Providers -> OpenCode Zen -> API key (Save / Clear); stored in VS Code `SecretStorage` |
 Codex has no stored credential of its own: it signs in through its own CLI, and
 the screen reports that login state rather than holding a secret.

@@ -56,6 +56,8 @@ export function SettingsScreen({
   onClearToken,
   onSaveZenToken,
   onClearZenToken,
+  onSaveGoToken,
+  onClearGoToken,
   onTestConnection,
   settingsProvider,
   codexVersionCheck,
@@ -85,6 +87,7 @@ export function SettingsScreen({
   const [tokenSaved, setTokenSaved] = useState(false);
   const [zenToken, setZenToken] = useState('');
   const [zenTokenSaved, setZenTokenSaved] = useState(false);
+  const [goToken, setGoToken] = useState('');
   const [opencodeActionSource, setOpencodeActionSource] = useState<string>();
   // The pattern being typed; it only joins the draft list on Add or Enter, so a
   // half-typed pattern is never validated or saved mid-keystroke.
@@ -95,9 +98,7 @@ export function SettingsScreen({
   // The visible settings section. Switching tabs never touches the draft, so an
   // unsaved edit in another section survives.
   const [tab, setTab] = useState<'cli' | 'providers' | 'defaults' | 'orchestration' | 'context' | 'skills'>('cli');
-  // Ollama Cloud, Ollama Local, OpenCode Zen, and Codex are separate pages
-  // inside Providers. The choice is view state only; it does not touch the
-  // draft.
+  // The provider tab is view state and does not change the draft.
   const [providerTab, setProviderTab] = useState<ProviderTab>(() => providerTabForSection(settingsProvider));
   const [skillTab, setSkillTab] = useState<'skill-browser' | 'skill-ast-grep' | 'skill-zvec-grep'>('skill-browser');
   const backRef = useRef<HTMLButtonElement>(null);
@@ -164,6 +165,7 @@ export function SettingsScreen({
 
   useEffect(() => {
     if (settingsProvider) {
+      setTab('providers');
       setProviderTab(providerTabForSection(settingsProvider));
     }
   }, [settingsProvider]);
@@ -323,7 +325,6 @@ export function SettingsScreen({
 
   const ollamaStatus = connectionTest?.backendId === 'ollama' ? connectionTest : undefined;
   const localStatus = connectionTest?.backendId === 'ollama-local' ? connectionTest : undefined;
-  const opencodeStatus = connectionTest?.backendId === 'opencode' ? connectionTest : undefined;
   const codexStatus = connectionTest?.backendId === 'codex' ? connectionTest : undefined;
   // The host's notice map, read through one accessor. The host is the
   // authority on which fields were redirected, so the screen adds nothing of
@@ -477,12 +478,12 @@ export function SettingsScreen({
           <div className="panel__head" id="cli-title">
             <span>CLI</span>
             <span className="spacer" />
-            <span className="panel__note">Shared OpenCode binary for every Ollama and OpenCode Zen turn</span>
+            <span className="panel__note">Shared OpenCode binary for Ollama, OpenCode Zen and OpenCode Go/Plus</span>
           </div>
           <div className="panel__body">
             <div className="field">
               <p className="field-help">
-                Ollama Cloud, Ollama Local, and OpenCode Zen all send turns through this CLI. Choose local
+                Ollama Cloud, Ollama Local, OpenCode Zen, and OpenCode Go/Plus all send turns through this CLI. Choose local
                 or bundled, then install or update. The selection is what Test connection and model refresh
                 use.
               </p>
@@ -602,7 +603,7 @@ export function SettingsScreen({
               </div>
             </div>
           </div>
-          <p className="panel__foot">Save the CLI source so OpenCode Zen model checks use it after a restart.</p>
+          <p className="panel__foot">Save the CLI source so OpenCode model checks use it after a restart.</p>
         </section>
         </TabPanel>
 
@@ -620,13 +621,14 @@ export function SettingsScreen({
             tabs={[
               { id: 'provider-ollama', label: 'Ollama' },
               { id: 'provider-local', label: 'Ollama Local' },
-              { id: 'provider-opencode', label: 'OpenCode' },
+              { id: 'provider-opencode', label: 'OpenCode Zen' },
+              { id: 'provider-opencode-go', label: 'OpenCode Go/Plus' },
               { id: 'provider-codex', label: 'Codex' }
             ]}
             active={providerTab}
             onChange={(id) =>
               setProviderTab(
-                id as 'provider-ollama' | 'provider-local' | 'provider-opencode' | 'provider-codex'
+                id as ProviderTab
               )
             }
           />
@@ -891,140 +893,177 @@ export function SettingsScreen({
             </div>
           </TabPanel>
 
-          <TabPanel id="provider-opencode" active={providerTab} className="tabpanel--inline">
-            <div className="field">
-              <div className="field__head">
-                <span className="provider-badge provider-badge--opencode">
-                  <span className="provider-dot provider-dot--opencode" aria-hidden="true" />
-                  <span className="provider-name">OpenCode Zen</span>
-                </span>
-                <span className="spacer" />
-                <span className={`chip ${settings.opencodeZen.hasToken ? 'chip--stored' : 'chip--missing'}`}>
-                  {settings.opencodeZen.hasToken ? 'Key stored' : 'Free models'}
-                </span>
-              </div>
-              <p className="field-help">
-                Free OpenCode models work without a key. Add a Zen API key to unlock paid models. Turns and
-                connection tests use the CLI selected under Settings → CLI (local or bundled).
-              </p>
-
-              <ProviderEnable
-                id="opencode-enabled"
-                label="OpenCode Zen"
-                checked={draft.opencodeEnabled}
-                onChange={(value) => update('opencodeEnabled', value)}
-              />
-
-              <label className="field-label" htmlFor="opencode-default-model">
-                Default model
-              </label>
-              <select
-                className="select"
-                id="opencode-default-model"
-                value={draft.opencodeDefaultModel}
-                onChange={(event) => update('opencodeDefaultModel', event.target.value)}
-              >
-                <option value="">First model in the catalog</option>
-                {modelOptions
-                  .filter((option) => option.backendId === 'opencode')
-                  .map((option) => (
-                    <option value={option.id} key={option.id}>
-                      {option.free ? `${option.label} (Free)` : option.label}
-                    </option>
-                  ))}
-              </select>
-              <p className="field-help">
-                Used for a new conversation. Switching the model in the header overrides it for that conversation.
-              </p>
-
-              <label className="field-label" htmlFor="opencode-zen-api-key">
-                Zen API key (optional)
-              </label>
-              <div className="secret-row">
-                <input
-                  className="input secret-input"
-                  id="opencode-zen-api-key"
-                  type="password"
-                  value={zenToken}
-                  placeholder={settings.opencodeZen.hasToken ? '••••••••••••••••' : ''}
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-describedby="opencode-zen-key-state"
-                  onChange={(event) => {
-                    setZenToken(event.target.value);
-                    setZenTokenSaved(false);
-                  }}
-                  onKeyDown={(event) => {
-                    if (isSubmitEnter(event)) {
-                      event.preventDefault();
-                      saveZenToken();
-                    }
-                  }}
-                />
-              </div>
-              <p className="field-msg" id="opencode-zen-key-state">
-                {settings.opencodeZen.hasToken ? (
-                  <>
-                    <span className="stored-dot" aria-hidden="true" />
-                    <span>
-                      {zenTokenSaved
-                        ? 'Key saved. The stored value is never shown back.'
-                        : 'A key is stored. Enter a new key to replace it, or clear it.'}
+          {(['opencode', 'opencode-go'] as const).map((backendId) => {
+            const isGo = backendId === 'opencode-go';
+            const provider = isGo ? settings.opencodeGo : settings.opencodeZen;
+            const label = isGo ? 'OpenCode Go/Plus' : 'OpenCode Zen';
+            const enabledField = isGo ? 'opencodeGoEnabled' : 'opencodeEnabled';
+            const modelField = isGo ? 'opencodeGoDefaultModel' : 'opencodeDefaultModel';
+            const keyId = isGo ? 'opencode-go' : 'opencode-zen';
+            const keyDraft = isGo ? goToken : zenToken;
+            const keyInvalid = isGo && /\s/u.test(keyDraft.trim());
+            const keySaved = !isGo && zenTokenSaved;
+            const status = connectionTest?.backendId === backendId ? connectionTest : undefined;
+            const saveKey = (): void => {
+              if (!isGo) {
+                saveZenToken();
+              } else if (keyDraft.trim() && !keyInvalid && !status?.pending) {
+                onSaveGoToken(keyDraft.trim());
+                setGoToken('');
+              }
+            };
+            return (
+              <TabPanel key={backendId} id={`provider-${backendId}`} active={providerTab} className="tabpanel--inline">
+                <div className="field">
+                  <div className="field__head">
+                    <span className="provider-badge provider-badge--opencode">
+                      <span className="provider-dot provider-dot--opencode" aria-hidden="true" />
+                      <span className="provider-name">{label}</span>
                     </span>
-                  </>
-                ) : (
-                  <span>
-                    {zenTokenSaved
-                      ? 'Key saved.'
-                      : 'No key stored. Free models are available; add a key for paid models.'}
-                  </span>
-                )}
-              </p>
+                    <span className="spacer" />
+                    <span className={`chip ${provider.hasToken ? 'chip--stored' : 'chip--missing'}`}>
+                      {provider.hasToken ? 'Key stored' : isGo ? 'Key required' : 'Free models'}
+                    </span>
+                  </div>
+                  <p className="field-help">
+                    {isGo
+                      ? 'Use an OpenCode API key with an active Go or Go Plus subscription.'
+                      : 'Free OpenCode models work without a key. Add a Zen API key to unlock paid models.'}{' '}
+                    Turns and connection tests use the CLI selected under Settings → CLI.
+                  </p>
 
-              <div className="field-row">
-                <button className="btn" type="button" disabled={!zenToken.trim()} onClick={saveZenToken}>
-                  Save key
-                </button>
-                <button
-                  className="btn btn--danger"
-                  type="button"
-                  disabled={!settings.opencodeZen.hasToken}
-                  onClick={() => {
-                    onClearZenToken();
-                    setZenToken('');
-                    setZenTokenSaved(false);
-                  }}
-                >
-                  Clear key
-                </button>
-                <span className="spacer" />
-                <button
-                  className="btn"
-                  type="button"
-                  disabled={opencodeStatus?.pending}
-                  onClick={() => onTestConnection('opencode', draftCliAction)}
-                >
-                  <RefreshIconInline />
-                  {opencodeStatus?.pending ? 'Checking…' : 'Check models'}
-                </button>
-              </div>
-              <p className="field-help">
-                Check models probes the CLI selected under Settings → CLI (
-                {draft.opencodeCliSource !== 'local' ? 'bundled' : 'local'}) and refreshes the Zen catalog.
-              </p>
-              {opencodeStatus?.result ? (
-                <p
-                  className={`field-msg ${opencodeStatus.result.outcome === 'ok' ? 'field-msg--ok' : 'field-msg--error'}`}
-                  role="status"
-                >
-                  {opencodeStatus.result.outcome === 'ok' ? <CheckIcon /> : <AlertIcon />}
-                  <span>{opencodeStatus.result.message}</span>
-                </p>
-              ) : settings.opencodeZen.detail ? (
-                <p className="field-help">{settings.opencodeZen.detail}</p>
-              ) : null}
-            </div>
-          </TabPanel>
+                  <ProviderEnable
+                    id={`${backendId}-enabled`}
+                    label={label}
+                    checked={draft[enabledField]}
+                    onChange={(value) => update(enabledField, value)}
+                  />
+
+                  <label className="field-label" htmlFor={`${backendId}-default-model`}>
+                    Default model
+                  </label>
+                  <select
+                    className="select"
+                    id={`${backendId}-default-model`}
+                    value={draft[modelField]}
+                    onChange={(event) => update(modelField, event.target.value)}
+                  >
+                    <option value="">First model in the catalog</option>
+                    {modelOptions
+                      .filter((option) => option.backendId === backendId)
+                      .map((option) => (
+                        <option value={option.id} key={option.id}>
+                          {option.free ? `${option.label} (Free)` : option.label}
+                        </option>
+                      ))}
+                  </select>
+                  <p className="field-help">
+                    Used for a new conversation. Switching the model in the header overrides it for that conversation.
+                  </p>
+
+                  <label className="field-label" htmlFor={`${keyId}-api-key`}>
+                    {isGo ? 'Go/Plus API key' : 'Zen API key (optional)'}
+                  </label>
+                  <div className="secret-row">
+                    <input
+                      className="input secret-input"
+                      id={`${keyId}-api-key`}
+                      type="password"
+                      value={keyDraft}
+                      placeholder={provider.hasToken ? '••••••••••••••••' : ''}
+                      autoComplete="off"
+                      spellCheck={false}
+                      aria-invalid={keyInvalid || undefined}
+                      aria-describedby={`${keyId}-key-state`}
+                      onChange={(event) => {
+                        if (isGo) {
+                          setGoToken(event.target.value);
+                        } else {
+                          setZenToken(event.target.value);
+                          setZenTokenSaved(false);
+                        }
+                      }}
+                      onKeyDown={(event) => {
+                        if (isSubmitEnter(event)) {
+                          event.preventDefault();
+                          saveKey();
+                        }
+                      }}
+                    />
+                  </div>
+                  <p className={`field-msg ${keyInvalid ? 'field-msg--error' : ''}`} id={`${keyId}-key-state`}>
+                    {keyInvalid ? (
+                      <span>Enter an API key without spaces.</span>
+                    ) : provider.hasToken ? (
+                      <>
+                        <span className="stored-dot" aria-hidden="true" />
+                        <span>
+                          {keySaved
+                            ? 'Key saved. The stored value is never shown back.'
+                            : 'A key is stored. Enter a new key to replace it, or clear it.'}
+                        </span>
+                      </>
+                    ) : (
+                      <span>
+                        {keySaved
+                          ? 'Key saved.'
+                          : isGo ? 'No key stored. Add a key to load your subscription models.'
+                          : 'No key stored. Free models are available; add a key for paid models.'}
+                      </span>
+                    )}
+                  </p>
+
+                  <div className="field-row">
+                    <button className="btn" type="button" disabled={!keyDraft.trim() || keyInvalid || (isGo && status?.pending)} onClick={saveKey}>
+                      Save key
+                    </button>
+                    <button
+                      className="btn btn--danger"
+                      type="button"
+                      disabled={!provider.hasToken || (isGo && status?.pending)}
+                      onClick={() => {
+                        if (isGo) {
+                          onClearGoToken();
+                          setGoToken('');
+                        } else {
+                          onClearZenToken();
+                          setZenToken('');
+                          setZenTokenSaved(false);
+                        }
+                      }}
+                    >
+                      Clear key
+                    </button>
+                    <span className="spacer" />
+                    <button
+                      className="btn"
+                      type="button"
+                      disabled={status?.pending || (isGo && !provider.hasToken)}
+                      onClick={() => onTestConnection(backendId, draftCliAction)}
+                    >
+                      <RefreshIconInline />
+                      {status?.pending ? 'Checking…' : 'Check models'}
+                    </button>
+                  </div>
+                  <p className="field-help">
+                    Check models probes the CLI selected under Settings → CLI (
+                    {draft.opencodeCliSource !== 'local' ? 'bundled' : 'local'}) {isGo ? 'and verifies your subscription and model catalog.' : 'and refreshes the Zen catalog.'}
+                  </p>
+                  {status?.result ? (
+                    <p
+                      className={`field-msg ${status.result.outcome === 'ok' ? 'field-msg--ok' : 'field-msg--error'}`}
+                      role="status"
+                    >
+                      {status.result.outcome === 'ok' ? <CheckIcon /> : <AlertIcon />}
+                      <span>{status.result.message}</span>
+                    </p>
+                  ) : provider.detail ? (
+                    <p className="field-help">{provider.detail}</p>
+                  ) : null}
+                </div>
+              </TabPanel>
+            );
+          })}
 
           <TabPanel id="provider-codex" active={providerTab} className="tabpanel--inline">
             <div className="field">
@@ -1822,6 +1861,9 @@ function fieldDestination(field: keyof SettingsPatch): FieldDestination {
     case 'ollamaLocalBaseUrl':
     case 'ollamaLocalDefaultModel':
       return { tab: 'providers', label: 'Providers', providerTab: 'provider-local' };
+    case 'opencodeGoEnabled':
+    case 'opencodeGoDefaultModel':
+      return { tab: 'providers', label: 'Providers', providerTab: 'provider-opencode-go' };
     case 'opencodeEnabled':
     case 'opencodeDefaultModel':
       return { tab: 'providers', label: 'Providers', providerTab: 'provider-opencode' };

@@ -1,6 +1,6 @@
 # sideCode
 
-**One agent chat sidebar for VS Code and Open VSX hosts. Bring your own model: Ollama Cloud, Ollama Local, the OpenAI Codex CLI, or OpenCode Zen.**
+**One agent chat sidebar for VS Code and Open VSX hosts. Bring your own model: Ollama Cloud, Ollama Local, the OpenAI Codex CLI, OpenCode Zen, or OpenCode Go/Plus.**
 
 [![License: source-available](https://img.shields.io/badge/license-source--available-orange.svg)](LICENSE.md)
 [![Release workflow](https://github.com/melink-ai-group/melink-sidecode/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/melink-ai-group/melink-sidecode/actions/workflows/release.yml)
@@ -26,7 +26,7 @@ sideCode keeps the agent, model picker, review surface, and safety rules in one 
 
 ## Why sideCode
 
-- **One sidebar, four provider families.** Ollama Cloud, Ollama Local, the official Codex CLI app-server, and OpenCode Zen share one model picker and one transcript. Switch providers per conversation instead of living inside one vendor.
+- **One sidebar, five provider families.** Ollama Cloud, Ollama Local, the official Codex CLI app-server, OpenCode Zen, and OpenCode Go/Plus share one model picker and one transcript. Switch providers per conversation instead of living inside one vendor.
 - **Local when you want local.** Ollama Local needs no key, and dictation runs through a local Whisper ONNX model. Only the resulting text goes to the cleanup model you choose.
 - **Review before you keep.** A turn that edits files becomes a **Changes this turn** panel with per-file **Keep** / **Reject**, conflict detection, native VS Code diffs, and a **Restore checkpoint** action that reverts files only.
 - **A workspace cannot widen its own trust.** Base URLs, CLI paths, skill switches, and the permission default are application-scoped and read from user settings only. A destructive-command check runs before any stored approval rule, and Ask mode refuses every action.
@@ -43,7 +43,7 @@ sideCode keeps the agent, model picker, review surface, and safety rules in one 
 
 | Area | What you get |
 |---|---|
-| Providers | Ollama Cloud, Ollama Local, OpenAI Codex CLI, and OpenCode Zen, with live model lists and per-provider enable switches. |
+| Providers | Ollama Cloud, Ollama Local, OpenAI Codex CLI, OpenCode Zen, and OpenCode Go/Plus, with live model lists and per-provider enable switches. |
 | Modes | Agent, Plan, and Ask. Plan writes a plan file and waits; Ask cannot act; Agent honors the selected permission level. |
 | Review and rollback | Per-file Keep/Reject, Keep all/Reject all, conflict detection, native diff views, and restore checkpoints stored separately from Git. |
 | Safety | Application-scoped trust keys, approval cards, a destructive-command classifier with Ask/Block modes, and explicit confirmation before unrestricted mode. |
@@ -66,7 +66,7 @@ sideCode is not a drop-in replacement for every agent. It is the better fit when
 |---|---|---|---|
 | Form factor | VS Code / Open VSX sidebar | VS Code extension, CLI, desktop, JetBrains | Full IDE (VS Code fork) |
 | License | Source-available (no resale) | Apache-2.0 | Proprietary |
-| Model access | Ollama Cloud, Ollama Local, Codex CLI, OpenCode Zen | 30+ providers, including local Ollama and LM Studio | Built-in frontier models and plan tiers |
+| Model access | Ollama Cloud, Ollama Local, Codex CLI, OpenCode Zen, OpenCode Go/Plus | 30+ providers, including local Ollama and LM Studio | Built-in frontier models and plan tiers |
 | Review and rollback | Per-file Keep/Reject, checkpoint restore, native diff | Plan/Act, per-action approval, checkpoints | Plan mode, review, checkpoints |
 | Safety model | App-scoped trust keys, destructive-command gate, Ask refuses actions | Per-action approval, auto-approve, YOLO | Agent permissions and review |
 | Telemetry | None; opt-in local missed-issue log | Telemetry is documented and configurable; check the current docs | See Cursor's privacy docs |
@@ -108,6 +108,7 @@ The [install details](#install-details) cover each platform asset, the **Install
 | **Ollama Local** | `ollama serve` and at least one pulled model | Settings -> Providers -> Ollama Local -> **Test connection** |
 | **OpenAI Codex CLI** | The `codex` CLI installed and signed in | `codex login`, then set `melink.codex.path` if it is not on `PATH` |
 | **OpenCode Zen** | The shared `opencode` CLI; free models need no key | Pick an OpenCode Zen model; add a Zen key only for paid models |
+| **OpenCode Go/Plus** | The shared `opencode` CLI and an API key with Go or Go Plus access | Go to **Settings → Providers → OpenCode Go/Plus**, save your API key, then choose **Check models** |
 
 See [Set up a provider](#set-up-a-provider) for the full details.
 
@@ -158,7 +159,7 @@ If you fix a bug, add a provider or a skill, improve the documentation, or updat
 
 ## What it is
 
-A single chat view in the Activity Bar that talks to four providers:
+A single chat view in the Activity Bar that talks to five providers:
 
 | Provider | What it needs | Badge |
 |---|---|---|
@@ -166,6 +167,7 @@ A single chat view in the Activity Bar that talks to four providers:
 | **Ollama Local** | A local Ollama server (`ollama serve`) with the OpenAI-compatible `/v1` endpoint; no key | Ollama |
 | **OpenAI Codex CLI** | The `codex` CLI installed and signed in (ChatGPT login; an API-key login is reported as a mismatch) | Codex |
 | **OpenCode Zen** | The shared `opencode` CLI; free models need no key, paid models need a Zen API key in secret storage | OpenCode |
+| **OpenCode Go/Plus** | The shared `opencode` CLI and an API key with Go or Go Plus access in secret storage | OpenCode |
 
 Providers are independent. A provider that is missing or has no credential is
 hidden and stays silent; it never blocks or adds error noise to the one you are
@@ -256,6 +258,8 @@ settings below.
   - **OpenCode Zen:** the shared `opencode` CLI, installed locally or as a
     sideCode-managed download. Free Zen models need no key; paid models need a
     Zen API key.
+  - **OpenCode Go/Plus:** the shared `opencode` CLI and an API key with access
+    to an active Go or Go Plus subscription.
 
 ## Install details
 
@@ -456,8 +460,8 @@ Every Ollama Cloud and Ollama Local turn runs through
 [opencode](https://opencode.ai), a terminal coding agent that can read the
 project, edit files, and run commands. This is always on; there is no direct
 `/api/chat` turn path. The direct API remains only for context compaction and
-dictation cleanup. Ollama Cloud, Ollama Local and OpenCode Zen share the same
-OpenCode binary, and each keeps its own provider identity and dot in the picker.
+dictation cleanup. Ollama Cloud, Ollama Local, OpenCode Zen, and OpenCode Go/Plus
+share the same OpenCode binary, and each has its own entry in the model picker.
 
 - **CLI source.** Configure under **Settings → CLI**. `melink.ollama.opencode.cliSource`
   is `local` (path / PATH), `bundled` (managed OpenCode 1.x), or `bundled-v2`
@@ -618,6 +622,15 @@ Optional settings:
 |---|---|---|
 | `melink.codex.path` | `codex` | Path to the Codex CLI executable. |
 | `melink.codex.defaultModel` | *(empty)* | Default model; empty uses the CLI default. |
+
+### OpenCode Go/Plus
+
+With an active OpenCode Go or Go Plus subscription, create an API key in the
+[OpenCode Console](https://opencode.ai/docs/console/go/). In sideCode, open
+**Settings → Providers → OpenCode Go/Plus**, enter the key and choose **Save key**.
+**Check models** verifies subscription access and refreshes the model catalog.
+Choose a model in the chat model picker. Turns use the same OpenCode CLI selected
+under **Settings → CLI**, and sideCode stores the Go/Plus key in VS Code SecretStorage.
 
 ### OpenCode Zen
 
@@ -967,8 +980,8 @@ capability flag.
 
 ### Shared OpenCode runtime
 
-The Ollama (Cloud and Local) and OpenCode Zen runtime is a per-turn, short-lived
-child process. Sidebar turns use `opencode serve` with the installed CLI
+Ollama Cloud, Ollama Local, OpenCode Zen, and OpenCode Go/Plus use a short-lived
+child process per turn. Sidebar turns use `opencode serve` with the installed CLI
 (OpenCode 1.x and 2.x are detected automatically; real-binary compatibility checks
 cover 1.19.4 and 2.2.6 using a local mock provider).
 Notes:

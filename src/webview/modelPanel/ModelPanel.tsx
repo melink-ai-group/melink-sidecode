@@ -201,7 +201,7 @@ export function ModelPanel({
                         ? `${backend.label} speaks a different protocol`
                         : view.tone === 'auth-mismatch'
                           ? `${backend.label} is signed in with the wrong method`
-                          : `${backend.label} needs a token`}
+                          : `${backend.label} needs ${backend.id === 'opencode-go' ? 'an API key' : 'a token'}`}
                     </div>
                     <div className="notice-text">{view.detail}</div>
                     <div className="notice-actions">
@@ -223,6 +223,10 @@ export function ModelPanel({
                             Open settings
                           </button>
                         </>
+                      ) : backend.id === 'opencode-go' ? (
+                        <button className="btn" type="button" onClick={() => bridge.post({ type: 'showAppSettings', section: 'opencode-go' })}>
+                          Open settings
+                        </button>
                       ) : (
                         <button className="btn" type="button" onClick={() => onSetToken(backend.id)}>
                           Set token

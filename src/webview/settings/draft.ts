@@ -10,6 +10,8 @@ export interface Draft {
   ollamaLocalEnabled: boolean;
   ollamaLocalBaseUrl: string;
   ollamaLocalDefaultModel: string;
+  opencodeGoEnabled: boolean;
+  opencodeGoDefaultModel: string;
   opencodeEnabled: boolean;
   opencodeDefaultModel: string;
   codexEnabled: boolean;
@@ -53,6 +55,8 @@ export function draftFrom(settings: SettingsSnapshot): Draft {
     ollamaLocalEnabled: settings.ollamaLocal.enabled,
     ollamaLocalBaseUrl: settings.ollamaLocal.baseUrl,
     ollamaLocalDefaultModel: settings.ollamaLocal.defaultModel,
+    opencodeGoEnabled: settings.opencodeGo.enabled,
+    opencodeGoDefaultModel: settings.opencodeGo.defaultModel,
     opencodeEnabled: settings.opencodeZen.enabled,
     opencodeDefaultModel: settings.opencodeZen.defaultModel,
     codexEnabled: settings.codex.enabled,
@@ -98,6 +102,8 @@ export function patchFrom(draft: Draft): Required<SettingsPatch> {
     ollamaLocalEnabled: draft.ollamaLocalEnabled,
     ollamaLocalBaseUrl: draft.ollamaLocalBaseUrl.trim(),
     ollamaLocalDefaultModel: draft.ollamaLocalDefaultModel.trim(),
+    opencodeGoEnabled: draft.opencodeGoEnabled,
+    opencodeGoDefaultModel: draft.opencodeGoDefaultModel.trim(),
     opencodeEnabled: draft.opencodeEnabled,
     opencodeDefaultModel: draft.opencodeDefaultModel.trim(),
     codexEnabled: draft.codexEnabled,
@@ -149,6 +155,8 @@ function storedPatch(settings: SettingsSnapshot): Required<SettingsPatch> {
     ollamaLocalEnabled: settings.ollamaLocal.enabled,
     ollamaLocalBaseUrl: settings.ollamaLocal.baseUrl,
     ollamaLocalDefaultModel: settings.ollamaLocal.defaultModel,
+    opencodeGoEnabled: settings.opencodeGo.enabled,
+    opencodeGoDefaultModel: settings.opencodeGo.defaultModel,
     opencodeEnabled: settings.opencodeZen.enabled,
     opencodeDefaultModel: settings.opencodeZen.defaultModel,
     codexEnabled: settings.codex.enabled,

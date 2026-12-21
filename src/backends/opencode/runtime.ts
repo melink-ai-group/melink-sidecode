@@ -326,7 +326,7 @@ export const DEFAULT_OPENCODE_API_KEY_ENV = 'OLLAMA_API_KEY';
  * the one that belongs to its own provider, so an ambient Cloud key can never
  * leak into a Local or Zen turn (and vice versa).
  */
-const PROVIDER_CREDENTIAL_ENV = ['OLLAMA_API_KEY', 'OLLAMA_LOCAL_API_KEY', 'OPENCODE_API_KEY'] as const;
+const PROVIDER_CREDENTIAL_ENV = ['OLLAMA_API_KEY', 'OLLAMA_LOCAL_API_KEY', 'OPENCODE_API_KEY', 'MELINK_OPENCODE_GO_API_KEY'] as const;
 
 /** Build the child environment; the config and the token travel only here. */
 export function buildEnv(options: OpencodeRunOptions): NodeJS.ProcessEnv {

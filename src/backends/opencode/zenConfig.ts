@@ -39,6 +39,21 @@ export const ZEN_API_KEY_ENV = 'OPENCODE_API_KEY';
 /** OpenAI-compatible Zen gateway. */
 export const ZEN_BASE_URL = 'https://opencode.ai/zen/v1';
 
+export const ZEN_GATEWAY = {
+  providerId: ZEN_PROVIDER_ID,
+  label: 'OpenCode Zen',
+  apiKeyEnv: ZEN_API_KEY_ENV,
+  baseUrl: ZEN_BASE_URL
+};
+
+export const GO_API_KEY_ENV = 'MELINK_OPENCODE_GO_API_KEY';
+export const GO_GATEWAY = {
+  providerId: 'melink-opencode-go',
+  label: 'OpenCode Go/Plus',
+  apiKeyEnv: GO_API_KEY_ENV,
+  baseUrl: 'https://opencode.ai/inference/go/openai/v1'
+};
+
 export interface ZenConfigInput {
   modelIds: readonly string[];
   modelId: string;
@@ -58,7 +73,7 @@ export interface ZenConfigInput {
  * Build the per-turn Zen config. Model ids are the live Zen catalog (or the
  * free subset); the selected model carries limit/reasoning when known.
  */
-export function buildZenOpencodeConfig(input: ZenConfigInput): OpencodeConfigResult {
+export function buildZenOpencodeConfig(input: ZenConfigInput, gateway = ZEN_GATEWAY): OpencodeConfigResult {
   const {
     modelIds,
     modelId,
@@ -112,17 +127,17 @@ export function buildZenOpencodeConfig(input: ZenConfigInput): OpencodeConfigRes
   const config: Record<string, unknown> = {
     $schema: 'https://opencode.ai/config.json',
     provider: {
-      [ZEN_PROVIDER_ID]: {
+      [gateway.providerId]: {
         npm: '@ai-sdk/openai-compatible',
-        name: 'OpenCode Zen',
-        env: [ZEN_API_KEY_ENV],
+        name: gateway.label,
+        env: [gateway.apiKeyEnv],
         options: {
-          baseURL: ZEN_BASE_URL
+          baseURL: gateway.baseUrl
         },
         models
       }
     },
-    small_model: `${ZEN_PROVIDER_ID}/${modelId}`,
+    small_model: `${gateway.providerId}/${modelId}`,
     share: 'disabled',
     autoupdate: false,
     permission: {
@@ -146,7 +161,7 @@ export function buildZenOpencodeConfig(input: ZenConfigInput): OpencodeConfigRes
 
   return {
     config,
-    modelRef: `${ZEN_PROVIDER_ID}/${modelId}`,
+    modelRef: `${gateway.providerId}/${modelId}`,
     agent: opencodeAgentForMode(resolvedMode, nonce),
     contextApplied,
     reasoningApplied,

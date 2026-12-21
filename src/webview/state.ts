@@ -434,6 +434,7 @@ export type Action =
   | { type: 'openRules' }
   | { type: 'closeRules' }
   | { type: 'connectionTestPending'; backendId: string }
+  | { type: 'clearConnectionTest'; backendId: string }
   | { type: 'connectionTest'; result: ConnectionTestResult }
   | { type: 'codexVersionCheck'; pending: boolean; ok?: boolean; message?: string }
   | { type: 'opencodeUpgrade'; pending: boolean; ok?: boolean; message?: string }
@@ -1135,6 +1136,10 @@ export function reduce(state: AppState, action: Action): AppState {
       return { ...state, rulesOpen: true };
     case 'closeRules':
       return { ...state, rulesOpen: false };
+    case 'clearConnectionTest':
+      return state.connectionTest?.backendId === action.backendId
+        ? { ...state, connectionTest: undefined }
+        : state;
     case 'connectionTestPending':
       return { ...state, connectionTest: { backendId: action.backendId, pending: true } };
     case 'connectionTest':

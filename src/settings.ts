@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { OLLAMA_TOKEN_SECRET_KEY, OPENCODE_ZEN_TOKEN_SECRET_KEY } from './backends/secrets';
+import { OLLAMA_TOKEN_SECRET_KEY, OPENCODE_GO_TOKEN_SECRET_KEY, OPENCODE_ZEN_TOKEN_SECRET_KEY } from './backends/secrets';
 import type { BackendRegistry } from './backends/registry';
 import type { BackendStatus, ConnectionTestResult, DefaultMode, PermissionLevel } from './backends/types';
 import { DEFAULT_MODES } from './backends/modes';
@@ -234,10 +234,11 @@ export class SettingsService {
   /** The settings screen's read model. Async because the token check is. */
   async snapshot(): Promise<SettingsSnapshot> {
     const config = vscode.workspace.getConfiguration();
-    const [ollamaStatus, ollamaLocalStatus, opencodeStatus, codexStatus] = await Promise.all([
+    const [ollamaStatus, ollamaLocalStatus, opencodeStatus, goStatus, codexStatus] = await Promise.all([
       this.statusOf('ollama'),
       this.statusOf('ollama-local'),
       this.statusOf('opencode'),
+      this.statusOf('opencode-go'),
       this.statusOf('codex')
     ]);
     const hasToken = Boolean(await this.readToken());
@@ -261,6 +262,13 @@ export class SettingsService {
         enabled: config.get<boolean>(`${OLLAMA_LOCAL_SECTION}.enabled`, true) !== false,
         status: ollamaLocalStatus.status,
         detail: ollamaLocalStatus.detail
+      },
+      opencodeGo: {
+        defaultModel: config.get<string>('melink.opencodeGo.defaultModel', ''),
+        hasToken: Boolean(await this.context.secrets.get(OPENCODE_GO_TOKEN_SECRET_KEY)),
+        enabled: config.get<boolean>('melink.opencodeGo.enabled', true) !== false,
+        status: goStatus.status,
+        detail: goStatus.detail
       },
       opencodeZen: {
         defaultModel: config.get<string>(`${OPENCODE_SECTION}.defaultModel`, ''),
@@ -890,6 +898,18 @@ export class SettingsService {
     await this.context.secrets.delete(OLLAMA_TOKEN_SECRET_KEY);
   }
 
+  async setOpencodeGoToken(value: string): Promise<void> {
+    const token = value.trim();
+    if (!token || /\s/u.test(token)) {
+      return;
+    }
+    await this.context.secrets.store(OPENCODE_GO_TOKEN_SECRET_KEY, token);
+  }
+
+  async clearOpencodeGoToken(): Promise<void> {
+    await this.context.secrets.delete(OPENCODE_GO_TOKEN_SECRET_KEY);
+  }
+
   /** Write the OpenCode Zen API key to secret storage only. */
   async setOpencodeZenToken(value: string): Promise<void> {
     await this.context.secrets.store(OPENCODE_ZEN_TOKEN_SECRET_KEY, value);
@@ -1072,7 +1092,7 @@ export class SettingsService {
   ): Promise<ConnectionTestResult> {
     // Persist draft CLI selection before probing OpenCode Zen so Check models
     // uses the CLI tab choice (local vs bundled) even before Save settings.
-    if (backendId === 'opencode' && draft) {
+    if ((backendId === 'opencode' || backendId === 'opencode-go') && draft) {
       const config = vscode.workspace.getConfiguration();
       if (draft.cliSource === 'local' || draft.cliSource === 'bundled' || draft.cliSource === 'bundled-v2') {
         await config.update(

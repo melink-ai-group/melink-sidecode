@@ -88,6 +88,7 @@
 .provider-dot--ollama,
 .provider-dot--ollama-local,
 .provider-dot--opencode,
+.provider-dot--opencode-go,
 .provider-dot--codex {
   background: var(--melink-shell);
 }

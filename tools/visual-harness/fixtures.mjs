@@ -303,6 +303,7 @@ function settingsSnapshot() {
       status: 'available',
       authMode: 'chatgpt'
     },
+    opencodeGo: { enabled: true, defaultModel: '', hasToken: false, status: 'unauthenticated' },
     opencodeZen: {
       defaultModel: 'big-pickle',
       hasToken: false,

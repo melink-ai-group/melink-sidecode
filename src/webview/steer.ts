@@ -5,7 +5,7 @@ import type { BackendStatus } from '../backends/types';
  * the same live session. The list is capability data, not a UI preference, so
  * adding a provider means adding it here (and to the adapter's `steerTurn`).
  */
-const STEERABLE_BACKEND_IDS = new Set<string>(['codex', 'ollama', 'ollama-local', 'opencode']);
+const STEERABLE_BACKEND_IDS = new Set<string>(['codex', 'ollama', 'ollama-local', 'opencode', 'opencode-go']);
 
 export function acceptsSteer(backendId: string | undefined): boolean {
   return backendId !== undefined && STEERABLE_BACKEND_IDS.has(backendId);
