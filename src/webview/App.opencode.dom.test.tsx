@@ -79,21 +79,44 @@ it('authenticates the Go catalog and routes chat models to the Go inference gate
   const models = await fetchGoCatalog('test-key', async (url, init) => {
     expect(url).toBe('https://opencode.ai/inference/go/v1/models');
     expect(new Headers(init?.headers).get('authorization')).toBe('Bearer test-key');
-    return Response.json({ data: [{ id: 'glm-test', name: 'GLM Test', type: 'chat' }, { id: 'embedding', type: 'embedding' }] });
+    return Response.json({ data: [
+      { id: 'deepseek-v4.1-flash', type: 'chat', limit: { context: 1_000_000, output: 384_000 },
+        modalities: { input: ['text', 'image/jpeg', 'image/png', 'image/gif', 'image/webp'] } },
+      { id: 'embedding', type: 'embedding' }
+    ] });
   });
-  expect(models.map(({ id }) => id)).toEqual(['glm-test']);
+  expect(models.map(({ id }) => id)).toEqual(['deepseek-v4.1-flash']);
   await expect(checkGoSubscription('bad-key', async (url) => {
     expect(url).toBe('https://opencode.ai/inference/go/v1/usage');
     return new Response(null, { status: 403 });
   })).rejects.toMatchObject({ code: 'unauthenticated' });
-  const built = buildZenOpencodeConfig({
-    modelId: 'glm-test', modelIds: ['glm-test'], mode: 'agent', permissionLevel: 'default'
-  }, GO_GATEWAY);
-  expect(built.modelRef).toBe('melink-opencode-go/glm-test');
+  const input = {
+    modelId: models[0].id,
+    modelIds: models.map(({ id }) => id),
+    capabilities: models[0].capabilities,
+    mode: 'agent',
+    permissionLevel: 'default'
+  } as const;
+  const built = buildZenOpencodeConfig(input, GO_GATEWAY);
+  expect(built.modelRef).toBe('melink-opencode-go/deepseek-v4.1-flash');
   expect(built.config.provider).toMatchObject({
     'melink-opencode-go': {
       env: ['MELINK_OPENCODE_GO_API_KEY'],
-      options: { baseURL: 'https://opencode.ai/inference/go/openai/v1' }
+      options: { baseURL: 'https://opencode.ai/inference/go/openai/v1' },
+      models: {
+        'deepseek-v4.1-flash': {
+          modalities: { input: ['text', 'image'], output: ['text'] },
+          limit: { context: 1_000_000, output: 384_000 }
+        }
+      }
+    }
+  });
+  const limited = buildZenOpencodeConfig({ ...input, settings: { contextWindow: 500_000 } }, GO_GATEWAY);
+  expect(limited.config.provider).toMatchObject({
+    'melink-opencode-go': {
+      models: {
+        'deepseek-v4.1-flash': { limit: { context: 500_000, output: 250_000 } }
+      }
     }
   });
 });

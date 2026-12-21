@@ -134,6 +134,8 @@ export const THINKING_LEVELS: readonly ThinkingLevel[] = [
 export interface ModelCapabilities {
   /** Provider-reported input modalities; absent/unknown is not text-only. */
   inputModalities?: CapabilityState<string[]>;
+  /** Maximum output tokens reported by the provider. */
+  maxOutputTokens?: number;
   contextWindow: ContextWindowCapability;
   /**
    * Supported thinking levels in the UI vocabulary, and the model's default

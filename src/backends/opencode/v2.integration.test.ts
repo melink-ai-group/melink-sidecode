@@ -9,6 +9,8 @@ import { buildOpencodeConfig } from './config.ts';
 import { runOpencodeTurn, type OpencodeRunOptions } from './runtime.ts';
 import type { OpencodeEvent } from './events.ts';
 import { UNKNOWN_CAPABILITIES } from '../capabilities.ts';
+import { fetchGoCatalog } from './goCatalog.ts';
+import { buildZenOpencodeConfig, GO_GATEWAY } from './zenConfig.ts';
 
 function fixturePng(): Buffer {
   const chunk = (type: string, data: Buffer): Buffer => {
@@ -58,6 +60,7 @@ test(`real v${major} server completes, resumes, and asks for shell approval`, { 
   let questionPrompt = '';
   const offered = new Set<string>();
   const modelRequests: Record<string, unknown>[] = [];
+  const goRequests: Array<{ path?: string; hasGoKey: boolean }> = [];
   const provider = createServer((request, response) => {
     let body = '';
     request.on('data', (chunk) => { body += chunk; });
@@ -67,6 +70,9 @@ test(`real v${major} server completes, resumes, and asks for shell approval`, { 
       const base = { id: 'fixture', object: 'chat.completion.chunk', created: 1, model: 'fixture' };
       const parsed = JSON.parse(body);
       modelRequests.push(parsed);
+      if (parsed.model === 'deepseek-v4.1-flash') {
+        goRequests.push({ path: request.url, hasGoKey: request.headers.authorization === 'Bearer fixture-go-key' });
+      }
       const tools = parsed.tools ?? [];
       for (const tool of tools) offered.add(tool.function?.name ?? tool.name);
       const toolName = todoReply ? 'todowrite' : questionReply ? 'question' : major === 2 ? 'shell' : 'bash';
@@ -161,6 +167,31 @@ test(`real v${major} server completes, resumes, and asks for shell approval`, { 
     const beforeMigration = requests;
     await run(major === 2 ? 'ses_old_v1' : 'v2:ses_old_v2', {}, 'stale-session');
     assert.equal(requests, beforeMigration, 'switching majors must recover before sending another prompt');
+    const modelId = 'deepseek-v4.1-flash';
+    // Use a budget below either CLI's ceiling so the request proves that
+    // the CLI read the catalog limit rather than applying its own ceiling.
+    const catalogOutputBudget = 24_000;
+    const [goModel] = await fetchGoCatalog('fixture-go-key', async () => Response.json({ data: [{
+      id: modelId,
+      type: 'chat',
+      limit: { context: 1_000_000, output: catalogOutputBudget },
+      modalities: { input: ['text', 'image/jpeg', 'image/png', 'image/gif', 'image/webp'] }
+    }] }));
+    const go = buildZenOpencodeConfig({
+      modelId,
+      modelIds: [modelId],
+      capabilities: goModel.capabilities,
+      mode: 'agent',
+      permissionLevel: 'default'
+    }, { ...GO_GATEWAY, baseUrl: `http://127.0.0.1:${address.port}/go/openai/v1` });
+    await run(undefined, { ...go, token: 'fixture-go-key', apiKeyEnv: GO_GATEWAY.apiKeyEnv });
+    assert.ok(goRequests.length > 0, 'A Go turn must reach its inference gateway');
+    assert.ok(goRequests.every(({ path, hasGoKey }) => path === '/go/openai/v1/chat/completions' && hasGoKey),
+      'Go inference requests must use the Go gateway and its own credential');
+    const goOutputBudgets = modelRequests.filter((body) => body.model === modelId)
+      .map((body) => body.max_tokens ?? body.max_completion_tokens);
+    assert.ok(goOutputBudgets.includes(catalogOutputBudget),
+      `Expected Go output budget ${catalogOutputBudget} without a context override, got ${JSON.stringify(goOutputBudgets)}`);
     toolReply = true;
     await run();
     todoReply = true;

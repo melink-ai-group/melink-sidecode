@@ -14,12 +14,29 @@ interface GoModel {
   id?: string;
   name?: string;
   type?: string;
-  limit?: { context?: number };
+  limit?: { context?: number; output?: number };
   modalities?: { input?: string[] };
   capabilities?: {
     tools?: { supported?: boolean };
     reasoning?: { supported?: boolean; effort?: string[] };
   };
+}
+
+/** Console lists MIME types, while the CLI model schema accepts modality names. */
+function goInputModalities(input?: string[]): string[] | undefined {
+  if (!Array.isArray(input)) return undefined;
+  const supported = new Set<string>();
+  for (const value of input) {
+    if (value === 'application/pdf') {
+      supported.add('pdf');
+    } else if (typeof value === 'string') {
+      const [type] = value.split('/', 1);
+      if (['text', 'image', 'audio', 'video', 'pdf'].includes(type)) {
+        supported.add(type);
+      }
+    }
+  }
+  return supported.size ? [...supported] : undefined;
 }
 
 async function requestGo(path: 'usage' | 'models', token: string, signal: AbortSignal, fetchImpl: typeof fetch) {
@@ -67,16 +84,22 @@ export async function fetchGoCatalog(token: string, fetchImpl: typeof fetch = fe
       continue;
     }
     const reasoning = model.capabilities?.reasoning;
+    const input = goInputModalities(model.modalities?.input);
+    const output = model.limit?.output;
+    const capabilities = capabilitiesFromMeta({
+      limit: model.limit,
+      modalities: input ? { input } : undefined,
+      tool_call: model.capabilities?.tools?.supported,
+      reasoning: reasoning?.supported,
+      reasoning_options: reasoning?.effort ? [{ type: 'effort', values: reasoning.effort }] : undefined
+    });
     models.set(model.id, {
       id: model.id,
       label: model.name || model.id,
-      capabilities: capabilitiesFromMeta({
-        limit: model.limit,
-        modalities: model.modalities,
-        tool_call: model.capabilities?.tools?.supported,
-        reasoning: reasoning?.supported,
-        reasoning_options: reasoning?.effort ? [{ type: 'effort', values: reasoning.effort }] : undefined
-      })
+      capabilities: capabilities && {
+        ...capabilities,
+        ...(typeof output === 'number' && Number.isSafeInteger(output) && output > 0 ? { maxOutputTokens: output } : {})
+      }
     });
   }
   return [...models.values()];

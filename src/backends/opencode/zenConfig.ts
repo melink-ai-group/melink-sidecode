@@ -94,9 +94,11 @@ export function buildZenOpencodeConfig(input: ZenConfigInput, gateway = ZEN_GATE
     models[id] = { name: id, tool_call: true };
   }
 
-  const contextApplied = isKnown(settings?.contextWindow ?? 'unknown')
-    ? (settings?.contextWindow as number)
-    : undefined;
+  const reportedOutput = capabilities?.maxOutputTokens;
+  const reportedContext = capabilities?.contextWindow.default;
+  const configuredContext = settings?.contextWindow;
+  const contextApplied = configuredContext ??
+    (reportedOutput !== undefined && typeof reportedContext === 'number' ? reportedContext : undefined);
   const capabilitiesReasoning = capabilities?.thinking.supported;
   const reasoningKnown = capabilitiesReasoning !== undefined && isKnown(capabilitiesReasoning);
   const reasoningSupported = reasoningKnown && (capabilitiesReasoning as ThinkingLevel[]).length > 0;
@@ -114,7 +116,11 @@ export function buildZenOpencodeConfig(input: ZenConfigInput, gateway = ZEN_GATE
     selected.modalities = { input: capabilities.inputModalities, output: ['text'] };
   }
   if (contextApplied !== undefined) {
-    selected.limit = { context: contextApplied, output: outputLimitFor(contextApplied) };
+    const outputBudget = outputLimitFor(contextApplied);
+    selected.limit = {
+      context: contextApplied,
+      output: configuredContext === undefined ? reportedOutput : Math.min(outputBudget, reportedOutput ?? outputBudget)
+    };
   }
   if (reasoningKnown) {
     selected.reasoning = reasoningSupported;
